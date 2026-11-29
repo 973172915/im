@@ -4,6 +4,8 @@
 
 **核心卖点**：从对话数据 → LoRA 微调 → 端侧/云端推理 → IM 产品接入，全链路自己实现。
 
+![聊天界面](docs/images/im-chat-reply.png)
+
 ---
 
 ## 功能
@@ -221,9 +223,19 @@ CLOUD_BASE_URL=http://127.0.0.1:8000/v1
 | [上下文管理](docs/context.md) | token 预算、滚动摘要、情景检索、向量召回 |
 | [长期记忆](docs/memory.md) | 事实抽取、召回打分、注入措辞实验 |
 | [模型训练](docs/training.md) | QLoRA 与 GPT-SoVITS 的配置、结果、踩坑 |
-| [微调方案 v2](docs/finetune-plan.md) | 解决欠拟合的完整步骤：数据→基线→扫描→评测→导出 |
+| [微调方案 v5](docs/finetune-plan.md) | 基线、扫描与结论：数据→基线→扫描→评测→导出 |
 | [部署说明](docs/deploy.md) | 最小启动、三种推理后端、验收清单 |
-| [模型卡](docs/model-cards/) | 三个已发布模型的完整说明 |
+| [模型卡](docs/model-cards/) | 四个已发布模型/数据集的说明 |
+
+---
+
+## 界面
+
+| 登录 | 聊天（桌面） | 移动端 |
+| --- | --- | --- |
+| ![登录](docs/images/im-login.png) | ![聊天](docs/images/im-chat-reply.png) | ![移动端](docs/images/im-mobile.png) |
+
+> 截图由 `node scripts/screenshot.mjs` 用无头 Edge 真实登录后自动生成（不是设计稿）。
 
 ---
 
@@ -265,7 +277,8 @@ lingxi-im/
 │   ├── publish/             # 发布到 ModelScope
 │   ├── plot_loss.py         # 训练曲线
 │   ├── eval_behavior.py     # 行为对比评测
-│   └── postbuild.mjs        # standalone 产物拷贝
+│   ├── postbuild.mjs        # standalone 产物拷贝
+│   └── screenshot.mjs       # 无头 Edge 自动截图
 ├── tests/                   # 网关离线单测（pytest）
 ├── docs/                    # 设计文档
 ├── db/                      # SQLite 运行时数据（不入库）
