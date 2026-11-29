@@ -69,24 +69,31 @@
 
 | 模型 | 用途 | 数据 | 下载 |
 | --- | --- | --- | --- |
-| **沐雪 Qwen3-4B LoRA** | AI 好友对话 | 2474 条对话（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/muixue-qwen3-4b-lora) · [Release](https://github.com/973172915/im/releases/download/v1/lora_v4_slim.tar.gz) |
+| **沐雪 Qwen3-4B LoRA** | AI 好友对话 | 3020 条对话（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/muixue-qwen3-4b-lora) · [Release](https://github.com/973172915/im/releases/download/v1/lora_v4_slim.tar.gz) |
 | **大肥鱼 GPT-SoVITS v2** | 语音合成音色 | 145 条语音 / 18.5 分钟（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/dafeiyu-gpt-sovits-voice) · [Release](https://github.com/973172915/im/releases/download/v1/voice_model_dafeiyu.tar.gz) |
 | **沐雪 Qwen3-4B MNN int4** | 端侧离线推理 | 同上 | [ModelScope](https://modelscope.cn/models/q973172915/qwen3-4b-roleplay-mnn) |
 
-> 三个模型均为非商业用途（CC-BY-NC-4.0），需署名数据原作者。
-> 权重放在 ModelScope 与 Release，不直接进 Git。
+配套资源：
+
+| 资源 | 说明 | 下载 |
+| --- | --- | --- |
+| **沐雪对话数据集 v5** | 按对话切分、零泄漏的 3020/381 条 | [ModelScope Dataset](https://modelscope.cn/datasets/q973172915/muixue-dataset-v5) |
+| **mnn_stream.exe** | 端侧推理子进程（Windows x64 预编译） | [Release](https://github.com/973172915/im/releases/download/v1/mnn_stream.exe) |
+
+> 模型与数据均为非商业用途（CC-BY-NC-4.0），需署名数据原作者。
+> 权重大文件放在 ModelScope（MNN 权重 2.04GB，超过 Release 单文件 2GB 上限，故分 3 片，合并方式见模型卡）。
 
 ### 对话模型要点
 
-- 基座：Qwen3-4B-Instruct-2507，QLoRA 4bit（nf4 + double quant）
-- 超参：r=8，alpha=16，lr=1e-4，2 epoch，cosine
+- 基座：Qwen3-4B-Instruct-2507，QLoRA 4bit（nf4 + double quant），target 覆盖 q/k/v/o + gate/up/down
+- 超参：**r=16，alpha=32，lr=1e-4，1 epoch**（3020 条、188 步/epoch）
 - **关键修复**：`<|im_end|>` 必须计入 loss，否则模型不会停止（会无限重复）
-- 效果：平均回复从 165 字降到 25 字，短句 + 人设稳定
+- 效果：基座 **eval_loss 6.50 → 2.72**，平均回复 98 字 → **18 字**，会拒绝越界请求
 
-![loss](docs/images/loss_r8_e2.png)
+![v5 eval loss](docs/images/eval_v5.png)
 
-> train 5.01 → 2.23，eval 2.623 → 2.584（epoch 2 仍在降，说明还能继续训）；
-> 曲线可用 `python scripts/plot_loss.py docs/data/loss_r8_e2.jsonl -o out.png` 复现。
+> 收益在第 1 轮就吃完：continue 训练到第 3 轮 eval 反弹到 2.95，且行为退化（说教、出戏）。
+> 早期 v4 的 loss 曲线（r=8 / 2 epoch）见 [docs/training.md](docs/training.md)。
 
 ### 音色模型要点
 
