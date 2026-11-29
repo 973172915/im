@@ -5,6 +5,8 @@ export interface ConversationMemberInfo {
   username: string
   nickname: string
   avatarColor: string
+  /** human | ai，AI 好友用于展示"随时在线"而非在线态 */
+  kind: string
 }
 
 export interface ConversationSummary {
@@ -68,6 +70,7 @@ export async function listConversationsForUser(userId: string): Promise<Conversa
         username: mm.user.username,
         nickname: mm.user.nickname,
         avatarColor: mm.user.avatarColor,
+        kind: mm.user.kind,
       })),
       lastMessage: last
         ? {

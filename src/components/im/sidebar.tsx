@@ -217,7 +217,7 @@ export function Sidebar({ onOpenAddFriend, onOpenFriendRequests, onOpenNewGroup,
                         nickname={friend.nickname}
                         color={friend.avatarColor}
                         size="md"
-                        online={onlineUserIds.has(friend.id)}
+                        online={friend.kind === 'ai' ? true : onlineUserIds.has(friend.id)}
                       />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-stone-900">{friend.nickname}</p>
@@ -226,10 +226,14 @@ export function Sidebar({ onOpenAddFriend, onOpenFriendRequests, onOpenNewGroup,
                       <span
                         className={cn(
                           'text-xs',
-                          onlineUserIds.has(friend.id) ? 'text-emerald-500' : 'text-stone-300'
+                          friend.kind === 'ai'
+                            ? 'text-violet-500'
+                            : onlineUserIds.has(friend.id)
+                              ? 'text-emerald-500'
+                              : 'text-stone-300'
                         )}
                       >
-                        {onlineUserIds.has(friend.id) ? '在线' : '离线'}
+                        {friend.kind === 'ai' ? 'AI' : onlineUserIds.has(friend.id) ? '在线' : '离线'}
                       </span>
                     </button>
                   </li>

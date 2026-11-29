@@ -11,6 +11,7 @@ export interface ConversationMemberInfo {
   username: string
   nickname: string
   avatarColor: string
+  kind?: string
 }
 
 export interface ChatMessage {
@@ -21,6 +22,10 @@ export interface ChatMessage {
   senderAvatarColor: string
   senderKind?: string
   content: string
+  /** 客户端消息 ID：重试时复用，服务端据此幂等去重 */
+  clientMsgId?: string | null
+  /** 乐观发送状态（仅本地，服务端返回的消息没有该字段） */
+  status?: "sending" | "failed"
   createdAt: string
 }
 
@@ -47,6 +52,7 @@ export interface FriendInfo {
   nickname: string
   avatarColor: string
   bio: string
+  kind?: string
   conversationId: string | null
 }
 

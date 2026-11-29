@@ -212,15 +212,26 @@ Authorization: Bearer <token>     # 或显式头
 发送消息。写库后立即广播 `message:new`；**若会话内有 AI 成员，异步触发生成**。
 
 ```json
-{ "content": "在吗" }
+{ "content": "在吗", "clientMsgId": "c1549291-d74d-4d07-9c9f-3a76dcd613ef" }
 ```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| content | ✅ | 1–2000 字 |
+| clientMsgId | ❌ | 客户端生成的消息 ID（建议 UUID）。**重试时复用同一个**，服务端靠 `(conversationId, clientMsgId)` 唯一约束去重 |
 
 ```json
-// 响应
-{ "message": { "id": 61, "content": "在吗", "senderId": "...", "createdAt": "..." } }
+// 首次创建
+{ "message": { "id": 61, "content": "在吗", "clientMsgId": "c154...", "senderId": "...", "createdAt": "..." } }
+
+// 重复提交（同一 clientMsgId）→ 返回已有消息，不重复写库、不重复广播
+{ "message": { "id": 61, ... }, "deduped": true }
 ```
 
-限制：content 不能为空，最长 2000 字。
+行为说明：
+
+- 唯一约束 `@@unique([conversationId, clientMsgId])`；并发重试撞索引时服务端回查已存在记录（`P2002` → 返回 `deduped: true`）
+- 前端先用负数临时 id 插入"发送中"气泡，服务端返回后按 `clientMsgId` 替换；失败则标红并提供「重试」
 
 ### POST /api/conversations/:id/read
 

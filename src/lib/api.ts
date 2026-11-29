@@ -109,11 +109,14 @@ export const api = {
       `/api/conversations/${conversationId}/messages${before ? `?before=${before}` : ''}`
     ),
 
-  sendMessage: (conversationId: string, content: string) =>
-    request<{ message: ChatMessage }>(`/api/conversations/${conversationId}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({ content }),
-    }),
+  sendMessage: (conversationId: string, content: string, clientMsgId?: string) =>
+    request<{ message: ChatMessage; deduped?: boolean }>(
+      `/api/conversations/${conversationId}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content, clientMsgId }),
+      }
+    ),
 
   markRead: (conversationId: string) =>
     request<{ ok: boolean }>(`/api/conversations/${conversationId}/read`, { method: 'POST' }),

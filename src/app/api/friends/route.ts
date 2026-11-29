@@ -28,6 +28,7 @@ export async function GET() {
         nickname: friend.nickname,
         avatarColor: friend.avatarColor,
         bio: friend.bio,
+        kind: friend.kind,
         conversationId: conv?.id ?? null,
       }
     })

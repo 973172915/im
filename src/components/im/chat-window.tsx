@@ -149,14 +149,35 @@ export function ChatWindow({ socketRef, onBack, onInviteMembers }: ChatWindowPro
 
   async function handleSend() {
     const content = draft.trim()
-    if (!content || !activeConversationId || sending) return
-    useIMStore.getState().setSending(true)
+    if (!content || !activeConversationId || sending || !me) return
+    const conversationId = activeConversationId
+    const clientMsgId = crypto.randomUUID()
+
+    // 乐观插入：先显示消息，失败再标记可重试
+    const store = useIMStore.getState()
+    store.addOptimisticMessage({
+      id: -Date.now(),
+      conversationId,
+      senderId: me.id,
+      senderNickname: me.nickname,
+      senderAvatarColor: me.avatarColor,
+      senderKind: 'human',
+      content,
+      clientMsgId,
+      status: 'sending',
+      createdAt: new Date().toISOString(),
+    })
+    setDraft('')
+    emitTyping(false)
+    atBottomRef.current = true
+    requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
+
+    store.setSending(true)
     try {
-      const { message } = await api.sendMessage(activeConversationId, content)
-      const store = useIMStore.getState()
+      const { message } = await api.sendMessage(conversationId, content, clientMsgId)
       store.appendMessage(message)
       // 更新会话列表
-      const current = store.conversations.find((c) => c.id === activeConversationId)
+      const current = store.conversations.find((c) => c.id === conversationId)
       if (current) {
         store.upsertConversation({
           ...current,
@@ -169,14 +190,23 @@ export function ChatWindow({ socketRef, onBack, onInviteMembers }: ChatWindowPro
           },
         })
       }
-      setDraft('')
-      emitTyping(false)
-      atBottomRef.current = true
-      requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
     } catch {
-      // 错误由 toast 处理层抛出，这里静默
+      store.setMessageStatus(conversationId, clientMsgId, 'failed')
     } finally {
       useIMStore.getState().setSending(false)
+    }
+  }
+
+  /** 重试一条发送失败的消息（复用 clientMsgId，服务端幂等不会产生重复） */
+  async function retryMessage(msg: DecoratedMessage['msg']) {
+    if (!msg.clientMsgId) return
+    const store = useIMStore.getState()
+    store.setMessageStatus(msg.conversationId, msg.clientMsgId, 'sending')
+    try {
+      const { message } = await api.sendMessage(msg.conversationId, msg.content, msg.clientMsgId)
+      store.appendMessage(message)
+    } catch {
+      store.setMessageStatus(msg.conversationId, msg.clientMsgId, 'failed')
     }
   }
 
@@ -220,6 +250,8 @@ export function ChatWindow({ socketRef, onBack, onInviteMembers }: ChatWindowPro
           {conv.type === 'single' ? (
             typingUsers.length > 0 ? (
               <p className="text-xs font-medium text-emerald-600">正在输入…</p>
+            ) : other?.kind === 'ai' ? (
+              <p className="text-xs text-violet-500">AI 好友 · 随时在线</p>
             ) : (
               <p className={cn('text-xs', onlineUserIds.has(other?.id ?? '') ? 'text-emerald-500' : 'text-stone-400')}>
                 {onlineUserIds.has(other?.id ?? '') ? '在线' : '离线'}
@@ -276,6 +308,7 @@ export function ChatWindow({ socketRef, onBack, onInviteMembers }: ChatWindowPro
               messages={messages ?? []}
               myId={me?.id ?? ''}
               convType={conv.type}
+              onRetry={retryMessage}
             />
             {/* AI 好友流式输出 */}
             {streaming && (
@@ -341,11 +374,14 @@ export function ChatWindow({ socketRef, onBack, onInviteMembers }: ChatWindowPro
 interface DecoratedMessage {
   msg: {
     id: number
+    conversationId: string
     senderId: string
     senderNickname: string
     senderAvatarColor: string
     senderKind?: string
     content: string
+    clientMsgId?: string | null
+    status?: "sending" | "failed"
     createdAt: string
   }
   mine: boolean
@@ -437,10 +473,12 @@ function MessageList({
   messages,
   myId,
   convType,
+  onRetry,
 }: {
   messages: DecoratedMessage['msg'][]
   myId: string
   convType: 'single' | 'group'
+  onRetry?: (msg: DecoratedMessage['msg']) => void
 }) {
   const decorated = decorateMessages(messages, myId, convType)
 
@@ -486,7 +524,9 @@ function MessageList({
                   'whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-sm',
                   mine
                     ? 'rounded-br-md bg-emerald-500 text-white'
-                    : 'rounded-bl-md border border-stone-200 bg-white text-stone-800'
+                    : 'rounded-bl-md border border-stone-200 bg-white text-stone-800',
+                  msg.status === 'sending' && 'opacity-60',
+                  msg.status === 'failed' && 'opacity-70 ring-1 ring-red-300'
                 )}
               >
                 {msg.content}
@@ -498,6 +538,18 @@ function MessageList({
                 )}
               >
                 {!mine && msg.senderKind === 'ai' && <SpeakButton text={msg.content} />}
+                {msg.status === 'sending' && (
+                  <span className="text-[10px] text-stone-400">发送中…</span>
+                )}
+                {msg.status === 'failed' && (
+                  <button
+                    type="button"
+                    onClick={() => onRetry?.(msg)}
+                    className="text-[10px] font-medium text-red-500 hover:underline"
+                  >
+                    发送失败 · 重试
+                  </button>
+                )}
                 {showTime && (
                   <span className="text-[10px] text-stone-400">
                     {formatMessageTime(msg.createdAt)}

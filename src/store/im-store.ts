@@ -44,6 +44,14 @@ interface IMState {
   setMessages: (conversationId: string, messages: ChatMessage[], hasMore: boolean) => void
   prependMessages: (conversationId: string, messages: ChatMessage[], hasMore: boolean) => void
   appendMessage: (message: ChatMessage) => void
+  /** 乐观插入一条待发送消息（clientMsgId 用于失败重试与去重） */
+  addOptimisticMessage: (message: ChatMessage) => void
+  /** 更新某条待发送消息的状态（sending / failed / undefined=已确认） */
+  setMessageStatus: (
+    conversationId: string,
+    clientMsgId: string,
+    status: "sending" | "failed" | undefined
+  ) => void
   setLoadingMessages: (conversationId: string, v: boolean) => void
   setFriends: (friends: FriendInfo[]) => void
   setFriendRequests: (requests: FriendRequest[]) => void
@@ -112,9 +120,39 @@ export const useIMStore = create<IMState>((set) => ({
       const list = state.messages[message.conversationId]
       // 消息列表未加载（用户没打开过该会话）则跳过，等打开时拉取
       if (!list) return state
+      // 同一个 clientMsgId 的乐观消息 → 用服务端版本替换（发送方从 socket/HTTP 收到自己消息时走这里）
+      if (message.clientMsgId) {
+        const idx = list.findIndex((m) => m.clientMsgId && m.clientMsgId === message.clientMsgId)
+        if (idx >= 0) {
+          const next = list.slice()
+          next[idx] = { ...message, status: undefined }
+          return { messages: { ...state.messages, [message.conversationId]: next } }
+        }
+      }
       if (list.some((m) => m.id === message.id)) return state
       return {
         messages: { ...state.messages, [message.conversationId]: [...list, message] },
+      }
+    }),
+  addOptimisticMessage: (message) =>
+    set((state) => {
+      const list = state.messages[message.conversationId]
+      if (!list) return state
+      return {
+        messages: { ...state.messages, [message.conversationId]: [...list, message] },
+      }
+    }),
+  setMessageStatus: (conversationId, clientMsgId, status) =>
+    set((state) => {
+      const list = state.messages[conversationId]
+      if (!list) return state
+      return {
+        messages: {
+          ...state.messages,
+          [conversationId]: list.map((m) =>
+            m.clientMsgId === clientMsgId ? { ...m, status } : m
+          ),
+        },
       }
     }),
   setLoadingMessages: (conversationId, v) =>

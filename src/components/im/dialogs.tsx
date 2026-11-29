@@ -1,5 +1,13 @@
 'use client'
 
+/*
+ * React 19 的 react-hooks/set-state-in-effect 规则会对"受控对话框"的两种常规写法报错：
+ *   1) 关闭时重置表单（open 变化 → 清空输入/错误）
+ *   2) 防抖搜索（keyword 变化 → 立刻进入 loading 再发请求）
+ * 这两种都是同步 UI 状态，不是渲染期副作用，故在本文件豁免该规则。
+ */
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { useEffect, useMemo, useState } from 'react'
 import {
   Dialog,

@@ -48,6 +48,7 @@ export async function GET(
         senderAvatarColor: m.sender.avatarColor,
         senderKind: m.sender.kind,
         content: m.content,
+        clientMsgId: m.clientMsgId,
         createdAt: m.createdAt.toISOString(),
       }))
       .reverse(),
@@ -73,10 +74,59 @@ export async function POST(
   if (!content) return NextResponse.json({ error: '消息不能为空' }, { status: 400 })
   if (content.length > 2000) return NextResponse.json({ error: '消息过长（最多 2000 字）' }, { status: 400 })
 
-  const message = await db.message.create({
-    data: { conversationId: id, senderId: me.id, content },
-    include: { sender: true },
+  // 客户端消息 ID：断线重试时复用同一个，服务端靠 (conversationId, clientMsgId) 唯一约束去重
+  const clientMsgId = String(body?.clientMsgId ?? '').trim().slice(0, 64) || null
+
+  const toPayload = (m: {
+    id: number
+    conversationId: string
+    senderId: string
+    content: string
+    clientMsgId: string | null
+    createdAt: Date
+    sender: { nickname: string; avatarColor: string; kind: string }
+  }) => ({
+    id: m.id,
+    conversationId: m.conversationId,
+    senderId: m.senderId,
+    senderNickname: m.sender.nickname,
+    senderAvatarColor: m.sender.avatarColor,
+    senderKind: m.sender.kind,
+    content: m.content,
+    clientMsgId: m.clientMsgId,
+    createdAt: m.createdAt.toISOString(),
   })
+
+  // 幂等：同一个 clientMsgId 已经写过，直接返回已有的那条（不重复广播）
+  if (clientMsgId) {
+    const existing = await db.message.findUnique({
+      where: { conversationId_clientMsgId: { conversationId: id, clientMsgId } },
+      include: { sender: true },
+    })
+    if (existing) {
+      return NextResponse.json({ message: toPayload(existing), deduped: true })
+    }
+  }
+
+  let message
+  try {
+    message = await db.message.create({
+      data: { conversationId: id, senderId: me.id, content, clientMsgId },
+      include: { sender: true },
+    })
+  } catch (e) {
+    // 并发重试撞唯一索引：回查已存在的那条
+    if (clientMsgId && (e as { code?: string })?.code === 'P2002') {
+      const existing = await db.message.findUnique({
+        where: { conversationId_clientMsgId: { conversationId: id, clientMsgId } },
+        include: { sender: true },
+      })
+      if (existing) {
+        return NextResponse.json({ message: toPayload(existing), deduped: true })
+      }
+    }
+    throw e
+  }
 
   // 发送者视为已读
   await db.conversationMember.update({
@@ -87,18 +137,7 @@ export async function POST(
   // 会话更新时间（用于排序）
   await db.conversation.update({ where: { id }, data: { updatedAt: new Date() } })
 
-  const payload = {
-    message: {
-      id: message.id,
-      conversationId: message.conversationId,
-      senderId: message.senderId,
-      senderNickname: message.sender.nickname,
-      senderAvatarColor: message.sender.avatarColor,
-      senderKind: message.sender.kind,
-      content: message.content,
-      createdAt: message.createdAt.toISOString(),
-    },
-  }
+  const payload = { message: toPayload(message) }
 
   // 广播给房间 + 直接广播给每个成员的 socket（双保险，避免房间同步竞态导致漏收）
   const memberIds = await getConversationMemberIds(id)

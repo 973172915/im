@@ -90,12 +90,15 @@ model Message {
   type           String   @default("text")
   /// 文本向量（Float32Array 序列化为字节），用于语义召回
   embedding      Bytes?
+  /// 客户端消息 ID：断线重试时保证幂等（同一会话内唯一）
+  clientMsgId    String?
   createdAt      DateTime @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender       User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, id])
+  @@unique([conversationId, clientMsgId])
 }
 
 /// 长期记忆：从对话里抽取的事实，跨会话召回后注入上下文。
