@@ -146,16 +146,17 @@ npm run seed        # 创建演示账号与 AI 好友
 .\scripts\dev\start-all.ps1
 ```
 
-脚本会依次拉起 6 个服务并打印状态：
+脚本会依次拉起 7 个服务并打印状态：
 
 | 端口 | 服务 | 说明 |
 | --- | --- | --- |
 | 9880 | GPT-SoVITS | 音色合成（CPU 加载约 4 分钟，最先启动） |
 | 9100 | TTS 服务 | 封装音色引擎，失败回退 edge-tts |
+| 9300 | embed | bge-small-zh 向量服务（记忆语义召回） |
 | 9000 | device | MNN 4B int4 端侧推理 |
-| 9200 | ai-gateway | 无状态推理网关 |
-| 3003 | chat-service | Socket.io |
-| 3000 | Next.js | 前端 |
+| 9200 | ai-gateway | 无状态推理网关（端云路由） |
+| 3003 | chat-service | Socket.io 实时消息 |
+| 3000 | Next.js | 前端与业务 API |
 
 日志在 `logs/`，PID 记录在 `.dev-pids.json`。也可 `-SkipVoice` 跳过语音。
 
@@ -253,15 +254,22 @@ lingxi-im/
 │   ├── voice/               # 语音合成（edge / GPT-SoVITS）
 │   └── embed/               # 文本向量（bge-small-zh）
 ├── training/                # 模型训练与数据处理
-│   ├── train_lora.py        # QLoRA 微调
-│   ├── build_dataset.py     # 数据构建
+│   ├── train_lora.py        # QLoRA 微调（--eval-only / --log-jsonl）
+│   ├── build_dataset_v5.py  # 数据重建（当前流程，含 4 道硬校验）
+│   ├── build_dataset.py     # v4 数据流程（历史）
 │   ├── audit_dataset.py     # 数据体检
 │   └── merge_lora.py        # 合并权重
 ├── scripts/
-│   └── dev/                 # 一键启停
-├── tests/
+│   ├── dev/                 # 一键启停（start-all / stop-all）
+│   ├── bench/               # 推理压测（TTFT / 吞吐）
+│   ├── publish/             # 发布到 ModelScope
+│   ├── plot_loss.py         # 训练曲线
+│   ├── eval_behavior.py     # 行为对比评测
+│   └── postbuild.mjs        # standalone 产物拷贝
+├── tests/                   # 构建脚本与网关测试
 ├── docs/                    # 设计文档
-└── data/                    # 运行时数据（不入库）
+├── db/                      # SQLite 运行时数据（不入库）
+└── logs/                    # 服务日志（不入库）
 ```
 
 ---
