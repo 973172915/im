@@ -266,7 +266,7 @@ lingxi-im/
 │   ├── plot_loss.py         # 训练曲线
 │   ├── eval_behavior.py     # 行为对比评测
 │   └── postbuild.mjs        # standalone 产物拷贝
-├── tests/                   # 构建脚本与网关测试
+├── tests/                   # 网关离线单测（pytest）
 ├── docs/                    # 设计文档
 ├── db/                      # SQLite 运行时数据（不入库）
 └── logs/                    # 服务日志（不入库）

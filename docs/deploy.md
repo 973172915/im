@@ -151,3 +151,19 @@ ssh -L 9880:127.0.0.1:9880 <user>@<gpu-host>
 | Prisma 报数据库不存在 | 未执行 `db push` | 重跑 `npx prisma db push` |
 | Socket 连不上 | chat-service 未启动 | 检查 `:3003` |
 | 语音 400 | 参考音频不在 3–10 秒 | 换一段合格音频 |
+
+## 八、反向代理（可选）
+
+仓库根目录的 `Caddyfile` 把 `:81` 反代到 `:3000`，并支持按 `?XTransformPort=` 把
+WebSocket 转发到对应端口（前端 `use-im-socket.ts` 的默认连接方式）：
+
+```
+:81  ──?XTransformPort=3003──►  chat-service
+     └── 其它请求 ───────────►  Next.js :3000
+```
+
+```bash
+caddy run --config Caddyfile
+```
+
+不用反代时，在 `.env` 里把 `NEXT_PUBLIC_SOCKET_URL` 指向 `http://localhost:3003` 即可。
