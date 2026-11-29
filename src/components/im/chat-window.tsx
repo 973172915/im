@@ -462,19 +462,24 @@ function MessageList({
           )}
           <div
             className={cn(
-              'flex items-end gap-2',
+              'flex items-start gap-2.5',
               mine ? 'flex-row-reverse' : 'flex-row',
               grouped ? 'mt-0.5' : 'mt-3'
             )}
           >
-            <div className="w-9 shrink-0">
+            <div className="w-9 shrink-0 pt-0.5">
               {!grouped && (
                 <IMAvatar nickname={msg.senderNickname} color={msg.senderAvatarColor} size="sm" />
               )}
             </div>
-            <div className={cn('flex max-w-[75%] flex-col', mine ? 'items-end' : 'items-start')}>
+            <div
+              className={cn(
+                'flex min-w-0 max-w-[75%] flex-col gap-1',
+                mine ? 'items-end' : 'items-start'
+              )}
+            >
               {showSender && (
-                <span className="mb-0.5 px-1 text-[11px] text-stone-400">{msg.senderNickname}</span>
+                <span className="px-1 text-[11px] text-stone-400">{msg.senderNickname}</span>
               )}
               <div
                 className={cn(
@@ -486,12 +491,19 @@ function MessageList({
               >
                 {msg.content}
               </div>
-              {!mine && msg.senderKind === 'ai' && <SpeakButton text={msg.content} />}
-              {showTime && (
-                <span className="mt-0.5 px-1 text-[10px] text-stone-400">
-                  {formatMessageTime(msg.createdAt)}
-                </span>
-              )}
+              <div
+                className={cn(
+                  'flex items-center gap-2 px-1',
+                  mine ? 'flex-row-reverse' : 'flex-row'
+                )}
+              >
+                {!mine && msg.senderKind === 'ai' && <SpeakButton text={msg.content} />}
+                {showTime && (
+                  <span className="text-[10px] text-stone-400">
+                    {formatMessageTime(msg.createdAt)}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </div>
