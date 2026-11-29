@@ -151,6 +151,16 @@ npm run seed        # 创建演示账号与 AI 好友
 .\scripts\dev\start-all.ps1
 ```
 
+### 4. 导入产品知识库（首次一次，供「小知」使用）
+
+需要 embed 服务（:9300）已启动：
+
+```powershell
+npx tsx scripts/import-kb.ts    # docs/kb/im-manual.md → 41 个知识块
+```
+
+> 改了手册内容后重跑一次即可（全量重建，不会重复堆积）。
+
 脚本会依次拉起 7 个服务并打印状态：
 
 | 端口 | 服务 | 说明 |
@@ -165,14 +175,14 @@ npm run seed        # 创建演示账号与 AI 好友
 
 日志在 `logs/`，PID 记录在 `.dev-pids.json`。也可 `-SkipVoice` 跳过语音。
 
-### 4. 手动启动单个服务
+### 5. 手动启动单个服务
 
 ```bash
 npm run dev                          # 仅前端
 cd services/ai_gateway && python app.py     # 仅网关（MOCK_AI=1 可无模型）
 ```
 
-### 5. 接入真实模型（可选）
+### 6. 接入真实模型（可选）
 
 ```bash
 # 端侧：MNN 4B int4
