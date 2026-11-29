@@ -69,7 +69,7 @@
 
 | 模型 | 用途 | 数据 | 下载 |
 | --- | --- | --- | --- |
-| **沐雪 Qwen3-4B LoRA** | AI 好友对话 | 3020 条对话（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/muixue-qwen3-4b-lora) · [Release](https://github.com/973172915/im/releases/download/v1/lora_v4_slim.tar.gz) |
+| **沐雪 Qwen3-4B LoRA** | AI 好友对话 | 3020 条对话（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/muixue-qwen3-4b-lora) · [Release（v4 旧版）](https://github.com/973172915/im/releases/download/v1/lora_v4_slim.tar.gz) |
 | **大肥鱼 GPT-SoVITS v2** | 语音合成音色 | 145 条语音 / 18.5 分钟（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/dafeiyu-gpt-sovits-voice) · [Release](https://github.com/973172915/im/releases/download/v1/voice_model_dafeiyu.tar.gz) |
 | **沐雪 Qwen3-4B MNN int4** | 端侧离线推理 | 同上 | [ModelScope](https://modelscope.cn/models/q973172915/qwen3-4b-roleplay-mnn) |
 
@@ -108,10 +108,23 @@
 
 ## 快速开始
 
+### 0. 环境要求
+
+| 依赖 | 版本 | 用途 |
+| --- | --- | --- |
+| Node.js | 20+ | Next.js 16 前端与 API |
+| **bun** | 1.x | `chat-service`（Socket.io）用 `bun --watch` 运行 |
+| Python | 3.10+ | `device` / `voice` / `embed` 三个推理服务 |
+| 模型权重 | — | 见上方「自训练模型」，端侧 MNN 2GB、音色 230MB |
+
+> 不装 Python 也能看界面：`start-all.ps1` 会跳过缺失的语音/向量/端侧服务，聊天与好友功能照常，
+> 但 AI 回复会失败；若只想看对话流程，可用 `MOCK_AI=1` 单独起网关（返回固定模拟回复）。
+
 ### 1. 安装依赖
 
 ```bash
 npm install
+# 复制环境变量文件（Windows PowerShell 用 copy，或直接手动复制）
 cp .env.example .env
 npx prisma generate
 npx prisma db push
@@ -272,7 +285,7 @@ lingxi-im/
 ## 已知限制
 
 - AI 好友是小模型（4B），事实类问题会答错——这正是引入端云路由的原因
-- 端侧推理约 11 tok/s，长回复较慢
+- 端侧推理实测约 17 tok/s（CPU），长回复仍偏慢；并发 4 时 TTFT 升至 2.5 s
 - 语音合成在 CPU 上约 8–20 秒/句（GPU 可实时），已做文件缓存，重复文本秒出
 - **未实现**消息级发送重试与幂等（`clientMsgId`），断线期间的消息靠刷新补回
 - 记忆召回的检索是词法级，语义相近但字面不同的提问会漏（如「养宠物」→「养猫」）

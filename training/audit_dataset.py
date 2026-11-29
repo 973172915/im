@@ -2,8 +2,8 @@
 """数据集体检：格式、长度分布、重复、风格标记、训练/评测泄漏。
 
 用法：
-    python training/audit_dataset.py --train training/data/processed/train.jsonl \
-                                     --eval  training/data/processed/eval.jsonl
+    python training/audit_dataset.py --train training/data/v5/train_v5.jsonl \
+                                     --eval  training/data/v5/eval_v5.jsonl
 """
 from __future__ import annotations
 
@@ -131,8 +131,8 @@ def audit(name: str, rows: list[dict]) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--train", default="training/data/processed/train.jsonl")
-    ap.add_argument("--eval", default="training/data/processed/eval.jsonl")
+    ap.add_argument("--train", default="training/data/v5/train_v5.jsonl")
+    ap.add_argument("--eval", default="training/data/v5/eval_v5.jsonl")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parents[1]

@@ -54,7 +54,7 @@ MNN_STREAM_EXE=<mnn_stream 可执行文件> \
 python -m uvicorn server:app --host 127.0.0.1 --port 9000
 ```
 
-预期速度：4B int4 在桌面 CPU 上约 11 tok/s。
+实测速度：4B int4 在 Ryzen 5 5600（纯 CPU）上约 17 tok/s，首字约 0.5 s。
 
 ### 方式 C：云端 vLLM（需要 GPU）
 
@@ -97,8 +97,8 @@ python app.py      # :9200
 
 ```bash
 cd mini-services/chat-service
-npm install
-npm run dev        # :3003
+bun install
+bun run dev        # :3003（chat-service 用 bun，不是 npm）
 ```
 
 前端 `.env` 里的地址要与之一致。

@@ -4,7 +4,7 @@
 环境变量：
     TTS_ENGINE=sovits
     SOVITS_API=http://127.0.0.1:9880      # GPU 机器上的 GPT-SoVITS 服务
-    SOVITS_VOICE=yaya                     # 默认音色（对应 voices.json）
+    SOVITS_VOICE=dafeiyu                  # 默认音色（对应 voices.json）
     SOVITS_REF_DIR=<路径>                 # ref_audio_path 的相对根目录
     TTS_FALLBACK_EDGE=1                   # 连不上时退回 edge-tts
 """
@@ -39,7 +39,7 @@ class SovitsEngine:
     def __init__(self) -> None:
         cfg = _load_voices()
         self.api = DEFAULT_API
-        self.default_voice = os.environ.get("SOVITS_VOICE") or cfg.get("default_voice", "yaya")
+        self.default_voice = os.environ.get("SOVITS_VOICE") or cfg.get("default_voice", "dafeiyu")
         self.voices = cfg.get("voices", {})
         self.fallback = os.environ.get("TTS_FALLBACK_EDGE", "1") == "1"
 

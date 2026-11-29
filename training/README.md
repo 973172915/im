@@ -1,7 +1,8 @@
 # 训练流程（GPU 机器）
 
-> 本地只负责写代码和数据，训练在租的 4090 上跑。
-> 数据：`training/data/processed/`（2474 训练 / 405 评测）
+> 本地只负责写代码和数据，训练在租的 A10 上跑。
+> 数据：用 `build_dataset_v5.py` 从 Muice 原始数据重建（见下），产物在 `training/data/v5/`
+> （**3020 训练 / 381 评测**，按对话切分、用户句零泄漏）
 
 ## 上卡当天：完整清单
 
@@ -9,7 +10,7 @@
 
 | 项 | 建议 |
 |---|---|
-| 显卡 | 4090 24G（够用、便宜）；A100 40G 更快但贵 |
+| 显卡 | A10 24G（本次实测）；4090 更快，A100 40G 更稳 |
 | 镜像 | PyTorch 2.x + CUDA 12.1 |
 | 磁盘 | 系统盘 50G + 数据盘 100G（模型 8G + 输出 10G） |
 | 计费 | 按小时，跑完立刻关机 |
@@ -53,14 +54,14 @@ modelscope download --model Qwen/Qwen3-4B-Instruct-2507 \
 cd /data/project
 python training/train_lora.py \
   --base /data/models/Qwen3-4B-Instruct-2507 \
-  --train training/data/processed/train.jsonl \
-  --eval training/data/processed/eval.jsonl \
+  --train training/data/v5/train_v5.jsonl \
+  --eval training/data/v5/eval_v5.jsonl \
   --out /data/ckpt/smoke --max-samples 20 --epochs 1
 ```
 
 看到 loss 下降、显存 14–18G，就往下走。
 
-### ⑥ 正式训练（3–5 小时，挂后台）
+### ⑥ 正式训练（3020 条 × 3 epoch 实测约 23 分钟）
 
 ```bash
 tmux new -s train
@@ -83,17 +84,32 @@ vllm serve /data/models/Qwen3-4B-Instruct-2507 \
   --host 0.0.0.0 --port 8000
 ```
 
-### ⑧ 评测 + 压测（40 分钟）
+### ⑧ 评测 + 压测（约 30 分钟）
+
+基座基线与逐轮 eval_loss（训练日志里直接读）：
 
 ```bash
-python eval/run_eval.py --eval training/data/processed/eval.jsonl --n 100 \
-  --url-a http://127.0.0.1:8000/v1 --model-a qwen3-4b-instruct \
-  --url-b http://127.0.0.1:8000/v1 --model-b lora_r16 \
-  --judge-url http://127.0.0.1:8000/v1 --judge-model qwen3-4b-instruct \
-  --out eval/report_v1.json
+# 基座基线（不训练，只算 eval loss）
+python training/train_lora.py --base <基座> \
+  --eval training/data/v5/eval_v5.jsonl --eval-only \
+  --log-jsonl logs/base.jsonl
+```
 
-python eval/latency.py --url http://127.0.0.1:8000/v1 --model lora_r16 \
-  --concurrency 1,4,8,16,32 --requests 40 --out eval/latency_report.json
+行为对比（12 条固定提示，出长度/复读/越界拒绝/训练集原句命中）：
+
+```bash
+# 基座
+python scripts/eval_behavior.py --base <基座> --tag base
+# 某个 checkpoint（也可以直接用 adapter 目录）
+python scripts/eval_behavior.py --base <基座> \
+  --adapter training/out/r16e3/checkpoint-189 --tag e1
+```
+
+延迟压测（需先起 gateway / device）：
+
+```bash
+python scripts/bench/bench_gateway.py --mode gateway --requests 4 --concurrency 1
+python scripts/bench/bench_gateway.py --mode gateway --requests 4 --concurrency 4
 ```
 
 ### ⑨ 音色训练（40 分钟）
@@ -103,8 +119,8 @@ git clone https://github.com/RVC-Boss/GPT-SoVITS
 # 下底模（约 3GB），然后
 python GPT_SoVITS/prepare_datasets/1-get-text.py
 python GPT_SoVITS/prepare_datasets/2-get-hubert-wav32k.py
-python GPT_SoVITS/s2_train.py --config configs/s2_yaya.json
-python GPT_SoVITS/s1_train.py --config configs/s1_yaya.json
+python GPT_SoVITS/s2_train.py --config configs/s2_dafeiyu.json
+python GPT_SoVITS/s1_train.py --config configs/s1_dafeiyu.json
 ```
 
 ### ⑩ 关机器前：先把产物下回来 ⚠️
@@ -114,7 +130,7 @@ python GPT_SoVITS/s1_train.py --config configs/s1_yaya.json
 scp -r user@host:/data/ckpt/lora_r16_v1 ./training/ckpt/
 scp user@host:/data/project/eval/report_v1.json ./eval/
 scp user@host:/data/project/eval/latency_report.json ./eval/
-scp -r user@host:/data/models/sovits_yaya ./training/voice/model/
+scp -r user@host:/data/models/sovits_dafeiyu ./training/voice/model/
 ```
 
 **漏拿产物等于白跑**。清单：
@@ -146,8 +162,8 @@ scp -r training/data/processed user@gpu:/data/project/training/data/
 ```bash
 python training/train_lora.py \
   --base /data/models/Qwen3-4B-Instruct-2507 \
-  --train training/data/processed/train.jsonl \
-  --eval  training/data/processed/eval.jsonl \
+  --train training/data/v5/train_v5.jsonl \
+  --eval  training/data/v5/eval_v5.jsonl \
   --out /data/ckpt/smoke \
   --max-samples 20 --epochs 1
 ```
@@ -159,13 +175,13 @@ python training/train_lora.py \
 ```bash
 python training/train_lora.py \
   --base /data/models/Qwen3-4B-Instruct-2507 \
-  --train training/data/processed/train.jsonl \
-  --eval  training/data/processed/eval.jsonl \
+  --train training/data/v5/train_v5.jsonl \
+  --eval  training/data/v5/eval_v5.jsonl \
   --out /data/ckpt/lora_r16_v1 \
   --epochs 3 --bs 1 --grad-accum 8 --lr 2e-4 --r 16 --alpha 32
 ```
 
-4090 24G 上大约 **3–5 小时**（2484 条 × 3 epoch）。
+A10 24G 上实测约 **23 分钟**（3020 条 × 3 epoch，batch 4×4，max_len 1024）。
 
 产物：`/data/ckpt/lora_r16_v1/`（adapter，几十 MB）
 
@@ -208,12 +224,12 @@ $env:INFERENCE_BASE_URL="http://<gpu-ip>:8000/v1"
 |---|---|
 | 基座 | Qwen3-4B-Instruct-2507（4bit 加载） |
 | 显存占用 | 14–18 GB |
-| 单步耗时 | 约 1.2–1.8 s（bs1 × accum8） |
-| 总时长 | 3–5 小时（2484 条 × 3 epoch） |
-| adapter 大小 | 约 40–60 MB |
+| 单步耗时 | 约 2.2 s（bs4 × accum4，等效 batch 16，max_len 1024） |
+| 总时长 | 约 23 分钟（3020 条 × 3 epoch） |
+| adapter 大小 | 126 MB（r=16，all-linear） |
 
 ## 已知限制
 
 1. **数据 90% 是单轮**（Muice），模型多轮承接会弱一些。先用 3 个代词/省略用例测，不行再补多轮数据。
 2. **Muice 是 CC-BY-NC-4.0**：只能非商业使用，发布模型时 model card 必须写明。
-3. 训练数据里的 system 是「沐雪」，推理时用「娅娅」也能生效（指令跟随），但风格会偏沐雪。
+3. 训练数据里的 system 固定为「沐雪」；换别的角色名也能触发（指令跟随），但风格会偏沐雪——单角色数据集不适合直接复用。

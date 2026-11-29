@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# 注意：这是 v4 流程（输出 training/data/processed/），v5 请用 training/build_dataset_v5.py
 """清洗数据里的「舞台动作」和符号：只保留纯对话文本。
 
 Muice 是语 C 风格，(（恼）（泪）（即答）) 这类括号动作占 12%，会被模型学成模板。

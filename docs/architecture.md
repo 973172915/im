@@ -67,8 +67,8 @@ gateway 的 `decide()` 按模式决定后端：
 
 | 模式 | 行为 |
 | --- | --- |
-| `device` | 全部走本地 MNN，离线可用，约 11 tok/s |
-| `cloud` | 全部走 vLLM，约 30–50 tok/s |
+| `device` | 全部走本地 MNN，离线可用，实测约 17 tok/s |
+| `cloud` | 全部走 vLLM，估算 30–50 tok/s（未实测） |
 | `auto` | 按规则分流：寒暄/情绪 → device；知识/算术 → cloud |
 
 路由存在的理由：4B 小模型的强项是"像人"，弱项是事实与计算。

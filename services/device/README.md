@@ -60,7 +60,7 @@ tokenizer.mtok
 
 | 硬件 | 速度 |
 | --- | --- |
-| Ryzen 5 5600（6C/12T，CPU） | 约 11 tok/s |
-| A10 GPU（vLLM 对比） | 约 30–50 tok/s |
+| Ryzen 5 5600（6C/12T，CPU） | 实测 16.8–17.3 tok/s，TTFT 约 0.5 s |
+| A10 GPU（vLLM 对比） | 估算 30–50 tok/s（未实测） |
 
 端侧的价值是**离线可用 + 零请求成本**，不是绝对速度。

@@ -188,8 +188,8 @@ def make_training_args(args) -> TrainingArguments:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", required=True)
-    ap.add_argument("--train", default="training/data/processed/train.jsonl")
-    ap.add_argument("--eval", default="training/data/processed/eval.jsonl")
+    ap.add_argument("--train", default="training/data/v5/train_v5.jsonl")
+    ap.add_argument("--eval", default="training/data/v5/eval_v5.jsonl")
     ap.add_argument("--out", default="training/out/lora_r16")
     ap.add_argument("--max-len", type=int, default=2048)
     ap.add_argument("--epochs", type=float, default=2)

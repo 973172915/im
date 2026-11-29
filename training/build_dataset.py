@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# 注意：这是 v4 流程（输出 training/data/processed/），v5 请用 training/build_dataset_v5.py
 """构建微调数据集：校验 → 过滤 → 去重 → 切分 → 统计。
 
 用法：

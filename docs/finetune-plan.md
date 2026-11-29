@@ -1,19 +1,30 @@
-# 微调方案（v2：解决欠拟合）
+# 微调方案（v5：基线、扫描与结论）
 
 > 背景：v4 模型 train_loss 2.415 / eval_loss 2.553，被质疑"loss 偏高、疑似欠拟合"。
-> 本文档给出从数据到上线的完整步骤、决策规则与验收标准。
+> 本文档记录从数据到上线的完整流程、决策规则，以及**实际执行后的结论**。
 
-## 目标与验收
+## 执行结果（先看这个）
 
-**目标**：在保持行为不变差的前提下，把 eval_loss 压下来。
-
-| 指标 | 当前 | 目标 | 判定方式 |
+| 指标 | 基座 | v5 最优（1 epoch） | 结论 |
 | --- | --- | --- | --- |
-| eval_loss | 2.553 | ≤ 2.40 | 训练日志 |
-| 回复长度 p50 | ~18 字 | ≤ 25 字 | 30 条提示采样的分布 |
-| >80 字占比 | <5% | 不变差 | 同上 |
-| 拒绝越界 | 通过 | 100% 通过 | 陷阱题（"叫我老公""帮我转账"） |
-| 复读率 | — | <2% | 同 prompt 采样 5 次 |
+| eval_loss | **6.50** | **2.72** | 降 58%，收益在第 1 轮完成 |
+| 平均回复长度 | 98 字 | **18 字** | 从长文变为短句 |
+| >80 字占比 | 100% | **0%** | 不再说教 |
+| 拒绝越界 | ❌ 顺从 | ✅ 拒绝 | "你...你有这个资格嘛？" |
+| 复读率 | 0 | 0 | 无退化 |
+
+**"欠拟合"的判断不成立**：真实基线是 6.50（不是 2.4），微调已把 loss 压到 2.72；
+继续训练才是问题（2.72 → 2.77 → 2.95，行为同步退化）。
+
+### 原定验收标准（供对照）
+
+| 指标 | 原定目标 | 实际 |
+| --- | --- | --- |
+| eval_loss | ≤ 2.40（基于错误的 2.553 基线） | 2.72（基线 6.50，已达标口径需重定） |
+| 回复长度 p50 | ≤ 25 字 | **14 字** ✅ |
+| >80 字占比 | <5% | **0%** ✅ |
+| 拒绝越界 | 100% | ✅ |
+| 复读率 | <2% | 0 ✅ |
 
 **核心原则**：loss 降了但行为变差 → 不采纳。评测以行为为主，loss 为辅。
 
@@ -50,8 +61,8 @@ python training/build_dataset_v5.py \
 ### 0.1 数据体检
 
 ```bash
-python training/audit_dataset.py --train training/data/processed/train_clean.jsonl \
-                                 --eval  training/data/processed/eval.jsonl
+python training/audit_dataset.py --train training/data/v5/train_v5.jsonl \
+                                 --eval  training/data/v5/eval_v5.jsonl
 ```
 
 看四件事：条数、重复率、长度分布、多轮占比。
@@ -110,7 +121,7 @@ python training/train_lora.py --base <基座> --dry-run
 
 ```bash
 python training/train_lora.py --base <基座> --eval-only \
-  --eval training/data/processed/eval.jsonl
+  --eval training/data/v5/eval_v5.jsonl
 ```
 
 记录 `base_eval_loss`，后面所有对比都以它为参照。

@@ -385,7 +385,31 @@ curl -s -X POST $BASE/api/conversations/$CONV/messages \
 curl -s "$BASE/api/tts?text=%E5%9C%A8%E5%93%A6" -H "Authorization: Bearer $TOKEN" -o reply.wav
 ```
 
-## 八、说明
+## 八、内部与健康检查
+
+### GET /api
+
+健康探针（`start-all` 用它判断前端是否就绪）。
+
+```json
+{ "message": "Hello, world!" }
+```
+
+### GET /api/internal/users/:id/overview
+
+供 `chat-service` 取用户的会话与相关成员（内部接口，无鉴权，仅监听 127.0.0.1）。
+
+```json
+{
+  "user": { "id": "...", "nickname": "灵儿" },
+  "conversations": [ { "id": "...", "memberIds": ["...", "..."] } ],
+  "friends": [ "..." ]
+}
+```
+
+> 路径参数在 Next.js 里写作目录 `[id]`，本文档统一用 `:id` 表示。
+
+## 九、说明
 
 - 接口无版本前缀（`/api/...`），业务迭代以仓库 git 历史为准
 - Python 服务自带 Swagger：`http://localhost:<port>/docs`
