@@ -61,6 +61,17 @@ Message       id, conversationId, senderId, content, clientMsgId, createdAt
 
 为什么要"先 delta 后 new"：delta 只更新 UI 的临时气泡，落库后才成为正式消息，避免半截消息污染历史。
 
+### 两个 AI 好友的分工
+
+同一个基座模型，靠 `User.kind='ai'` + `persona` 区分角色，`ai-agent` 按 `username` 决定策略：
+
+| 角色 | username | 上下文 | 意图处理 |
+| --- | --- | --- | --- |
+| 沐雪（陪伴） | `ai_muxue` | persona + 滚动摘要 + 事实记忆 + 情景召回 | 「怎么用」类提问 → 固定引导去找小知 |
+| 小知（说明助手） | `ai_help` | persona + 滚动摘要 + **产品手册知识库**（无事实记忆） | 主题词门控 → 向量检索；未命中直接兜底话术（不调模型） |
+
+RAG 细节见 [`rag.md`](rag.md)。
+
 ## 4. 端云路由
 
 gateway 的 `decide()` 按模式决定后端：

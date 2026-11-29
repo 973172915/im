@@ -109,6 +109,8 @@ model MemoryItem {
   userId      String?
   kind        String    @default("fact") // fact | doc
   content     String
+  /// 文本向量（Float32Array 序列化为字节），kind=doc 的知识库分块用它做语义检索
+  embedding   Bytes?
   keywords    String    @default("")     // 空格分隔，用于精确召回
   confidence  Float     @default(0.8)
   sourceMsgId Int?
@@ -120,5 +122,6 @@ model MemoryItem {
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, kind])
+  @@index([scope, kind])
   @@index([scope])
 }

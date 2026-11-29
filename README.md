@@ -34,6 +34,7 @@
 | 长期记忆 | 跨会话记住用户事实，关键词召回 + 时间衰减（[设计](docs/memory.md)） |
 | 上下文管理 | 按 token 预算截断，溢出内容压缩成滚动摘要（[设计](docs/context.md)） |
 | 语音合成 | 自训练 GPT-SoVITS 音色（本地 CPU 可跑），可回退 edge-tts |
+| **说明助手（RAG）** | 同一模型 + 产品手册知识库，「小知」回答加好友/建群/朗读等使用问题（[设计](docs/rag.md)） |
 
 ---
 
@@ -195,7 +196,12 @@ CLOUD_BASE_URL=http://127.0.0.1:8000/v1
 | `alice_demo` | `123456` | 灵儿 |
 | `bob_demo` | `123456` | 小智 |
 
-登录后好友列表里有 AI 好友「沐雪」，直接发消息即可。
+登录后好友列表里有两个 AI 好友：
+
+| 好友 | 定位 | 适合问 |
+| --- | --- | --- |
+| **沐雪** | 陪伴型角色，短句、会撒娇、记得你说过的事 | 「今天好累啊」「我养了一只猫」 |
+| **小知** | 说明助手，RAG 检索产品手册 | 「怎么加好友」「怎么建群」「能视频通话吗」 |
 
 ---
 
@@ -212,6 +218,7 @@ CLOUD_BASE_URL=http://127.0.0.1:8000/v1
 | 云端推理 | vLLM |
 | 微调 | transformers + PEFT（QLoRA） |
 | 语音 | GPT-SoVITS / edge-tts |
+| 知识库/RAG | bge-small-zh（512 维）+ 主题词门控 + 余弦检索 |
 
 ---
 
@@ -224,6 +231,7 @@ CLOUD_BASE_URL=http://127.0.0.1:8000/v1
 | [架构设计](docs/architecture.md) | 分层、数据模型、消息链路、端云路由、可靠性 |
 | [上下文管理](docs/context.md) | token 预算、滚动摘要、情景检索、向量召回 |
 | [长期记忆](docs/memory.md) | 事实抽取、召回打分、注入措辞实验 |
+| [说明助手 RAG](docs/rag.md) | 知识库分块、主题词门控、15 题评测 100% |
 | [模型训练](docs/training.md) | QLoRA 与 GPT-SoVITS 的配置、结果、踩坑 |
 | [微调方案 v5](docs/finetune-plan.md) | 基线、扫描与结论：数据→基线→扫描→评测→导出 |
 | [部署说明](docs/deploy.md) | 最小启动、三种推理后端、验收清单 |
@@ -236,6 +244,10 @@ CLOUD_BASE_URL=http://127.0.0.1:8000/v1
 | 登录 | 聊天（桌面） | 移动端 |
 | --- | --- | --- |
 | ![登录](docs/images/im-login.png) | ![聊天](docs/images/im-chat-reply.png) | ![移动端](docs/images/im-mobile.png) |
+
+说明助手「小知」（同一个 4B 模型 + 产品手册 RAG）：
+
+![说明助手](docs/images/im-help.png)
 
 > 截图由 `node scripts/screenshot.mjs` 用无头 Edge 真实登录后自动生成（不是设计稿）。
 
@@ -256,6 +268,8 @@ lingxi-im/
 │   │   ├── memory.ts        # 事实记忆（抽取/召回）
 │   │   ├── context.ts       # token 预算与滚动摘要
 │   │   ├── recall.ts        # 情景检索（词法 + 向量）
+│   │   ├── kb.ts            # 产品知识库检索（主题词门控 + 向量）
+│   │   ├── ai-agents.ts     # 两个内置 AI 的 persona 配置
 │   │   ├── embed.ts         # 向量服务客户端
 │   │   └── auth.ts          # 会话与密码
 │   └── store/               # 前端状态
@@ -279,10 +293,14 @@ lingxi-im/
 │   ├── publish/             # 发布到 ModelScope
 │   ├── plot_loss.py         # 训练曲线
 │   ├── eval_behavior.py     # 行为对比评测
+│   ├── import-kb.ts         # 手册 → 知识库（切块 + 编码）
+│   ├── seed-agents.ts       # 创建沐雪/小知并补齐好友关系
+│   ├── eval_kb.py           # RAG 15 题评测
 │   ├── postbuild.mjs        # standalone 产物拷贝
 │   └── screenshot.mjs       # 无头 Edge 自动截图
 ├── tests/                   # 网关离线单测（pytest）
 ├── docs/                    # 设计文档
+│   └── kb/im-manual.md      # 产品使用手册（知识库来源）
 ├── db/                      # SQLite 运行时数据（不入库）
 └── logs/                    # 服务日志（不入库）
 ```

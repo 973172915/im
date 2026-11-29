@@ -11,11 +11,22 @@ import { broadcastToChatService } from '@/lib/chat-service'
 import { recallFacts, formatMemoryBlock, rememberFromMessage } from '@/lib/memory'
 import { splitByBudget, mergeSummary, formatSummary } from '@/lib/context'
 import { recallHistory, formatRecallBlock, RECALL_INTENT } from '@/lib/recall'
+import { formatKbBlock, KB_FALLBACK, retrieveKb } from '@/lib/kb'
+import { HELP_AGENT_USERNAME } from '@/lib/ai-agents'
 
 const AI_GATEWAY_URL = process.env.AI_GATEWAY_URL ?? 'http://127.0.0.1:9200'
 /** 每次读多少条消息用于「预算窗口 + 摘要」计算（不是实际进 prompt 的数量） */
 const HISTORY_SCAN_LIMIT = 60
 const FALLBACK_TEXT = '（走神了一下…你刚才说什么？）'
+
+/** 「怎么用」类提问：命中则把用户引导到说明助手，不消耗模型 */
+const HOWTO_INTENT = /怎么|怎样|如何|在哪|哪里|能不能|可不可以|支持|请问|求助/
+const PRODUCT_NOUN = /好友|群聊|建群|拉人|消息|未读|已读|朗读|语音|记忆|注册|登录|密码|头像|设置|离线|在线|说明|手册|历史记录/
+/** 陪伴型 AI 遇到产品问题时的固定引导语 */
+const HANDOFF_TEXT = '这个你可以问小知哦，它专门管说明书～'
+/** 自我介绍类提问：固定回答，避免检索不到就兜底 */
+const SELF_INTRO = /你是谁|你是干什么|你能做什么|你负责|介绍一下你|你叫什么/
+const INTRO_TEXT = '我是小知，灵犀 IM 的说明助手，专门回答加好友、建群聊、未读、朗读、记忆这些使用问题～'
 
 /** conversationId -> 正在跑的 AbortController */
 const running = new Map<string, AbortController>()
@@ -57,12 +68,12 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
   running.set(conversationId, controller)
 
   const room = `conv:${conversationId}`
-  let agent: { id: string; nickname: string; avatarColor: string; persona: string } | null = null
+  let agent: { id: string; username: string; nickname: string; avatarColor: string; persona: string } | null = null
 
   try {
     const found = await db.user.findUnique({
       where: { id: agentId },
-      select: { id: true, nickname: true, avatarColor: true, persona: true, kind: true },
+      select: { id: true, username: true, nickname: true, avatarColor: true, persona: true, kind: true },
     })
     if (!found || found.kind !== 'ai') return
     agent = found
@@ -115,10 +126,34 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
 
     // 最近一条「人类」消息：记忆按人隔离，只取这个人说过的话
     const lastHuman = [...ordered].reverse().find((m) => m.senderId !== agentId)
+    const isHelper = agent.username === HELP_AGENT_USERNAME
+    const askText = lastHuman?.content ?? ''
     const parts: string[] = [agent.persona]
     const summaryBlock = formatSummary(summary)
     if (summaryBlock) parts.push(summaryBlock)
-    if (lastHuman) {
+
+    // 说明助手：命中知识库就注入；未命中直接兜底（不调模型，避免编造）
+    // 陪伴型 AI：遇到「怎么用」类提问，固定引导去找小知
+    let canned: string | null = null
+    if (isHelper) {
+      if (SELF_INTRO.test(askText)) {
+        canned = INTRO_TEXT
+      } else {
+      try {
+        const hits = await retrieveKb(askText)
+        const kbBlock = formatKbBlock(hits)
+        if (kbBlock) parts.push(kbBlock)
+        else canned = KB_FALLBACK
+      } catch (e) {
+        console.error('[ai-agent] 知识库检索失败:', e)
+        canned = KB_FALLBACK
+      }
+      }
+    } else if (HOWTO_INTENT.test(askText) && PRODUCT_NOUN.test(askText)) {
+      canned = HANDOFF_TEXT
+    }
+
+    if (lastHuman && !isHelper) {
       try {
         const facts = await recallFacts(lastHuman.senderId, lastHuman.content, 3)
         const block = formatMemoryBlock(facts)
@@ -164,47 +199,67 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
       console.error('[ai-agent] persona=%s', JSON.stringify(persona))
     }
 
-    const res = await fetch(`${AI_GATEWAY_URL}/v1/reply`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messages,
-        persona,
-        session_id: conversationId,
-      }),
-      signal: controller.signal,
-    })
-    if (!res.ok || !res.body) throw new Error(`ai-gateway ${res.status}`)
-
     let text = ''
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
-    let buf = ''
 
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buf += decoder.decode(value, { stream: true })
-      const parsed = sseEvents(buf)
-      buf = parsed.rest
-      for (const chunk of parsed.events) {
-        const evt = payloadFromEvent(chunk)
-        if (!evt) continue
-        if (evt.type === 'delta' && typeof evt.text === 'string' && evt.text) {
-          text += evt.text
-          await broadcastToChatService({
-            room,
-            event: 'message:delta',
-            payload: {
-              conversationId,
-              agentId: agent.id,
-              nickname: agent.nickname,
-              avatarColor: agent.avatarColor,
-              text: evt.text,
-            },
-          })
-        } else if (evt.type === 'error') {
-          throw new Error(String(evt.message ?? 'ai-gateway error'))
+    if (canned) {
+      // 固定话术（知识库未命中 / 陪伴型 AI 引导去找小知）：不调模型，直接推送
+      text = canned
+      await broadcastToChatService({
+        room,
+        event: 'message:delta',
+        payload: {
+          conversationId,
+          agentId: agent.id,
+          nickname: agent.nickname,
+          avatarColor: agent.avatarColor,
+          text: canned,
+        },
+      })
+    } else {
+      const res = await fetch(`${AI_GATEWAY_URL}/v1/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages,
+          persona,
+          session_id: conversationId,
+          // 说明助手要准确：低温度、短回答；陪伴型保持默认
+          temperature: isHelper ? 0.3 : 0.7,
+          ...(isHelper ? { max_tokens: 120 } : {}),
+        }),
+        signal: controller.signal,
+      })
+      if (!res.ok || !res.body) throw new Error(`ai-gateway ${res.status}`)
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buf = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buf += decoder.decode(value, { stream: true })
+        const parsed = sseEvents(buf)
+        buf = parsed.rest
+        for (const chunk of parsed.events) {
+          const evt = payloadFromEvent(chunk)
+          if (!evt) continue
+          if (evt.type === 'delta' && typeof evt.text === 'string' && evt.text) {
+            text += evt.text
+            await broadcastToChatService({
+              room,
+              event: 'message:delta',
+              payload: {
+                conversationId,
+                agentId: agent.id,
+                nickname: agent.nickname,
+                avatarColor: agent.avatarColor,
+                text: evt.text,
+              },
+            })
+          } else if (evt.type === 'error') {
+            throw new Error(String(evt.message ?? 'ai-gateway error'))
+          }
         }
       }
     }

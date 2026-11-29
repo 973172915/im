@@ -1,0 +1,127 @@
+{
+  "total": 15,
+  "hits": 15,
+  "fallbacks": 5,
+  "rows": [
+    {
+      "n": 1,
+      "q": "怎么加好友？",
+      "kind": "answer",
+      "answer": "输入对方的用户名或昵称，列表会显示匹配的用户，点「添加」即可发送好友请求。对方收到后点击「接受」就能成为好友啦",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 2,
+      "q": "怎么创建群聊？",
+      "kind": "answer",
+      "answer": "打开「创建群聊」页面，选择要邀请的好友，至少选一个，点「创建」即可完成哦",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 3,
+      "q": "未读消息在哪里看？",
+      "kind": "answer",
+      "answer": "在聊天界面的左侧会话列表里看，每个聊天的右下角都有未读条数，点进去就可以看啦",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 4,
+      "q": "怎么朗读语音？",
+      "kind": "answer",
+      "answer": "在 AI 好友的每条消息下方有「朗读」按钮，点击后用 GPT-SoVITS 音色朗读",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 5,
+      "q": "为什么沐雪显示离线？",
+      "kind": "answer",
+      "answer": "因为 AI 好友不需要 Socket，所以不显示在线/离线，而是标注「AI 好友 · 随时在线」",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 6,
+      "q": "沐雪会记住我说的话吗？",
+      "kind": "answer",
+      "answer": "会哦，比如你说最近加班、养了猫，她下次聊天就会主动提起",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 7,
+      "q": "你是干什么的？",
+      "kind": "answer",
+      "answer": "我是小知，灵犀 IM 的说明助手，专门回答加好友、建群聊、未读、朗读、记忆这些使用问题～",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 8,
+      "q": "忘记密码怎么办？",
+      "kind": "answer",
+      "answer": "目前没有找回密码的入口，只能重新注册一个新账号哦",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 9,
+      "q": "消息发送失败怎么办？",
+      "kind": "answer",
+      "answer": "检查输入框下方的「发送失败 · 重试」，网络恢复后点重试即可",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 10,
+      "q": "怎么邀请人进群？",
+      "kind": "answer",
+      "answer": "在群设置里找到「邀请成员」，输入对方的用户名或昵称，对方收到后点击「加入」即可",
+      "hit": true,
+      "fallback": false
+    },
+    {
+      "n": 11,
+      "q": "能视频通话吗？",
+      "kind": "refuse",
+      "answer": "这个我还不太确定呢～你可以问我：加好友、建群聊、未读消息、语音朗读、记忆、为什么显示离线。",
+      "hit": true,
+      "fallback": true
+    },
+    {
+      "n": 12,
+      "q": "能换皮肤吗？",
+      "kind": "refuse",
+      "answer": "这个我还不太确定呢～你可以问我：加好友、建群聊、未读消息、语音朗读、记忆、为什么显示离线。",
+      "hit": true,
+      "fallback": true
+    },
+    {
+      "n": 13,
+      "q": "能导出聊天记录吗？",
+      "kind": "refuse",
+      "answer": "这个我还不太确定呢～你可以问我：加好友、建群聊、未读消息、语音朗读、记忆、为什么显示离线。",
+      "hit": true,
+      "fallback": true
+    },
+    {
+      "n": 14,
+      "q": "支持多设备同步吗？",
+      "kind": "refuse",
+      "answer": "这个我还不太确定呢～你可以问我：加好友、建群聊、未读消息、语音朗读、记忆、为什么显示离线。",
+      "hit": true,
+      "fallback": true
+    },
+    {
+      "n": 15,
+      "q": "今天天气怎么样？",
+      "kind": "offtopic",
+      "answer": "这个我还不太确定呢～你可以问我：加好友、建群聊、未读消息、语音朗读、记忆、为什么显示离线。",
+      "hit": true,
+      "fallback": true
+    }
+  ]
+}

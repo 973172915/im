@@ -1,4 +1,4 @@
-// 用 Edge 无头模式 + CDP 截真实界面（自动登录 + 点开会话，不造假图）
+// 用 Edge 无头模式 + CDP 截真实界面（自动登录 + 点开会话 + 发消息，不造假图）
 // 用法：node scripts/screenshot.mjs [--out docs/images] [--base http://localhost:3000]
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
@@ -86,50 +86,61 @@ async function main() {
     writeFileSync(path, Buffer.from(data, 'base64'))
     console.log('  saved', path)
   }
+  const clickConv = (name) =>
+    evalJs(`(() => {
+      const b = [...document.querySelectorAll('button')]
+        .find(x => (x.textContent || '').includes(${JSON.stringify(name)}) && x.offsetHeight < 200);
+      if (b) b.click();
+      return b ? 'ok' : 'not-found';
+    })()`)
+  const post = (content, memberUsername) =>
+    evalJs(`(async () => {
+      const d = await (await fetch('/api/conversations')).json();
+      const conv = d.conversations.find(c => c.members?.some(m => m.username === ${JSON.stringify(memberUsername)}));
+      if (!conv) return 'no-conv';
+      const r = await fetch('/api/conversations/' + conv.id + '/messages', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: ${JSON.stringify(content)} }) });
+      return r.status;
+    })()`)
 
   // 1. 登录页
   await viewport(1440, 900)
   await goto('/')
   await shot('im-login.png')
 
-  // 2. 登录 + 点开沐雪会话
+  // 2. 登录 + 沐雪会话
   console.log('  login:', await evalJs(`(async () => {
     const r = await fetch('/api/auth/login', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'alice_demo', password: '123456' }) });
     return r.status; })()`))
   await goto('/')
-  console.log('  click:', await evalJs(`(() => {
-    const btn = [...document.querySelectorAll('button')]
-      .find(b => (b.textContent || '').includes('沐雪') && b.offsetHeight < 200);
-    if (!btn) return 'not-found';
-    btn.click();
-    return 'ok';
-  })()`))
-  await sleep(2000)
+  console.log('  click 沐雪:', await clickConv('沐雪'))
+  await sleep(1500)
 
-  // 3. 发几条自然对话（走 API，socket 推到已打开的会话），等 AI 回复
-  const prompts = ['今天好累啊', '我养了一只猫', '你喜欢什么']
-  for (const content of prompts) {
-    const st = await evalJs(`(async () => {
-      const d = await (await fetch('/api/conversations')).json();
-      const conv = d.conversations.find(c => c.members?.some(m => m.kind === 'ai'))
-        || d.conversations[0];
-      if (!conv) return 'no-conv';
-      const r = await fetch('/api/conversations/' + conv.id + '/messages', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: ${JSON.stringify(content)} }) });
-      return r.status; })()`)
-    console.log('  send', content, st)
+  // 3. 沐雪的三轮对话
+  for (const content of ['今天好累啊', '我养了一只猫', '你喜欢什么']) {
+    console.log('  send', content, await post(content, 'ai_muxue'))
     await sleep(7000)
   }
   await shot('im-chat-reply.png')
+
   // 4. 移动端
   await viewport(390, 844, true)
   await goto('/')
-  await evalJs(`(() => { const b=[...document.querySelectorAll('button')].find(x=>(x.textContent||'').includes('沐雪')&&x.offsetHeight<200); if(b) b.click(); return b ? 'ok' : 'not-found'; })()`)
+  await clickConv('沐雪')
   await sleep(2000)
   await shot('im-mobile.png')
+
+  // 5. 说明助手（小知）回答产品问题
+  await viewport(1440, 900)
+  await goto('/')
+  console.log('  click 小知:', await clickConv('小知'))
+  await sleep(1500)
+  console.log('  ask:', await post('怎么加好友？', 'ai_help'))
+  await sleep(16000)  // 等流式输出结束（4B 端侧约 17 tok/s）
+  await shot('im-help.png')
 
   conn.ws.close()
 }
