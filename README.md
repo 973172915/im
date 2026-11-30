@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/973172915/im/actions/workflows/ci.yml/badge.svg)](https://github.com/973172915/im/actions/workflows/ci.yml)
 
-> 一个可跑通的 IM 产品：前端 Next.js，后端自建推理网关，**AI 好友不是调 API，而是我自己微调的 4B 模型**，可选配自己训练的 GPT-SoVITS 音色。
+> 一个可跑通的 IM 产品：前端 Next.js，后端自建推理网关，**AI 好友不是调 API，而是自己微调的 4B 模型**，可选配自己训练的 GPT-SoVITS 音色。
 
-**核心卖点**：从对话数据 → LoRA 微调 → 端侧/云端推理 → IM 产品接入，全链路自己实现。
+**核心**：从对话数据 → LoRA 微调 → 端侧/云端推理 → IM 产品接入，全链路自己实现。
 
 ![聊天界面](docs/images/im-chat-reply.png)
 
@@ -253,13 +253,13 @@ CLOUD_BASE_URL=http://127.0.0.1:8000/v1
 
 | 登录 | 聊天（桌面） | 移动端 |
 | --- | --- | --- |
-| ![登录](docs/images/im-login.png) | ![聊天](docs/images/im-chat-reply.png) | ![移动端](docs/images/im-mobile.png) |
+| ![登录](docs/images/im-login.png) | ![聊天](docs/images/im-chat-reply.png) | (docs/images/im-mobile.png) |
 
 说明助手「小知」（同一个 4B 模型 + 产品手册 RAG）：
 
 ![说明助手](docs/images/im-help.png)
 
-> 截图由 `node scripts/screenshot.mjs` 用无头 Edge 真实登录后自动生成（不是设计稿）。
+> 截图由 `node scripts/screenshot.mjs` 用无头 Edge 真实登录后自动生成。
 
 ---
 
