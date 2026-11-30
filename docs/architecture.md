@@ -108,8 +108,6 @@ gateway 的 `decide()` 按模式决定后端：
 
 | 方案 | 不选的原因 |
 | --- | --- |
-| 直接调 OpenAI/DeepSeek API | 体现不出"训练和部署"能力 |
 | 用 Supabase/Firebase | 存储层不可控，也不练 Prisma 建模 |
 | 用第三方 IM SDK | 同上，且消息模型无法自定义 AI 行为 |
 
-自建的代价是代码量大，好处是**每一层都能讲清楚**。
