@@ -266,4 +266,4 @@ $env:MNN_MODEL_DIR = "<mnn-v5>"
 | 继续预训练（CPT） | 2474 条对话量级不够，会破坏基座能力 |
 | 一开始就扩数据集 | Muice 单角色可扩空间有限，先把 r/epoch 榨干 |
 | 只看 loss 不看行为 | 角色扮演 loss 天然偏高，降 loss ≠ 更像人 |
-| 换 LLaMA-Factory | 环境冲突，且 `<|im_end|>` 掩码修复在自有脚本里 |
+
