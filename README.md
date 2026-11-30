@@ -251,9 +251,9 @@ CLOUD_BASE_URL=http://127.0.0.1:8000/v1
 
 ## 界面
 
-| 登录 | 聊天（桌面） | 移动端 |
-| --- | --- | --- |
-| ![登录](docs/images/im-login.png) | ![聊天](docs/images/im-chat-reply.png) | (docs/images/im-mobile.png) |
+| 登录 | 聊天（桌面） | 
+| --- | --- |
+| ![登录](docs/images/im-login.png) | ![聊天](docs/images/im-chat-reply.png) | 
 
 说明助手「小知」（同一个 4B 模型 + 产品手册 RAG）：
 
