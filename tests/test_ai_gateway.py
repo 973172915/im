@@ -61,6 +61,31 @@ def test_build_messages_drops_empty():
     assert len(msgs) == 2
 
 
+def test_parse_label_exact():
+    assert gw.parse_label("howto") == "howto"
+    assert gw.parse_label("recall") == "recall"
+    assert gw.parse_label("chat") == "chat"
+
+
+def test_parse_label_tolerates_noise():
+    # 模型偶尔会带标点、换行、大小写或一句解释
+    assert gw.parse_label(" HOWTO\n") == "howto"
+    assert gw.parse_label("标签：recall") == "recall"
+    assert gw.parse_label("chat。") == "chat"
+
+
+def test_parse_label_unknown():
+    assert gw.parse_label("") == ""
+    assert gw.parse_label("不太确定") == ""
+
+
+def test_intent_prompt_contains_examples():
+    prompt = gw.INTENT_PROMPT.format(text="怎么加好友")
+    for label in ("howto", "recall", "chat"):
+        assert label in prompt
+    assert "怎么加好友" in prompt
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0

@@ -64,6 +64,35 @@ class ReplyBody(BaseModel):
     temperature: float = 0.7
     privacy: bool = False
 
+class IntentBody(BaseModel):
+    text: str
+
+
+INTENT_PROMPT = """你是意图分类器，只输出一个标签：howto / recall / chat
+
+howto = 询问本产品（灵犀 IM）怎么用：加好友、建群、发消息、未读、朗读、密码、导出、视频通话等
+recall = 询问过去聊过的内容：你还记得…、上次…、我之前说过…
+chat = 其他：情绪、闲聊、评价、问候
+
+示例：
+怎么加好友 → howto
+能视频通话吗 → howto
+你还记得我养猫吗 → recall
+今天好累 → chat
+你觉得我这个人怎么样 → chat
+
+用户：{text}
+标签："""
+
+
+def parse_label(text: str) -> str:
+    """从模型输出里取标签（容忍前后空格、大小写、多余解释）。"""
+    t = (text or "").lower()
+    for lab in ("howto", "recall", "chat"):
+        if lab in t:
+            return lab
+    return ""
+
 
 # ---------------- 路由 ----------------
 def estimate_tokens(text: str) -> int:
@@ -165,6 +194,66 @@ async def models():
     if has_cloud():
         out.append({"id": CLOUD_MODEL, "owned_by": "cloud"})
     return {"object": "list", "data": out}
+
+
+@app.post("/v1/intent")
+async def intent(body: IntentBody):
+    """意图分类：流式读取，识别出标签立刻返回（不等待完整生成）。
+
+    端侧实测：非流式约 970 ms，流式拿到标签即停约 620-670 ms。
+    失败时返回空 label，由调用方回退到规则。
+    """
+    t0 = time.time()
+    text = (body.text or "").strip()[:500]
+    if not text:
+        return {"label": "", "ms": 0.0, "source": "empty"}
+
+    decision, _ = decide(ReplyBody(messages=[{"role": "user", "content": text}]))
+    base_url, model = ((CLOUD_BASE_URL, CLOUD_MODEL) if decision == "cloud"
+                       else (DEVICE_BASE_URL, DEVICE_MODEL))
+    if not base_url:
+        return {"label": "", "ms": 0.0, "source": "no-backend"}
+
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": INTENT_PROMPT.format(text=text)}],
+        "max_tokens": 8,
+        "temperature": 0.0,
+        "stream": True,
+    }
+    buf = ""
+    try:
+        async with httpx.AsyncClient(timeout=None) as client:
+            async with client.stream("POST", base_url + "/chat/completions", json=payload) as r:
+                if r.status_code != 200:
+                    return {"label": "", "ms": round((time.time() - t0) * 1000, 1),
+                            "source": "http-%d" % r.status_code}
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        obj = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    piece = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                    if not piece:
+                        continue
+                    buf += piece
+                    label = parse_label(buf)
+                    if label:
+                        # 提前结束：退出上下文即关闭连接，省掉剩余 token 的等待
+                        return {"label": label, "ms": round((time.time() - t0) * 1000, 1),
+                                "source": "model", "raw": buf.strip()[:20]}
+    except Exception as e:  # noqa: BLE001
+        return {"label": "", "ms": round((time.time() - t0) * 1000, 1),
+                "source": "error:%s" % type(e).__name__}
+
+    label = parse_label(buf)
+    return {"label": label, "ms": round((time.time() - t0) * 1000, 1),
+            "source": "model" if label else "unparsed", "raw": buf.strip()[:20]}
 
 
 @app.post("/v1/reply")

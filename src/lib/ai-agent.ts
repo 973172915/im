@@ -10,7 +10,8 @@ import { db } from '@/lib/db'
 import { broadcastToChatService } from '@/lib/chat-service'
 import { recallFacts, formatMemoryBlock, rememberFromMessage } from '@/lib/memory'
 import { splitByBudget, mergeSummary, formatSummary } from '@/lib/context'
-import { recallHistory, formatRecallBlock, RECALL_INTENT } from '@/lib/recall'
+import { recallHistory, formatRecallBlock } from '@/lib/recall'
+import { classifyIntent } from '@/lib/intent'
 import { formatKbBlock, KB_FALLBACK, retrieveKb } from '@/lib/kb'
 import { HELP_AGENT_USERNAME } from '@/lib/ai-agents'
 
@@ -20,8 +21,6 @@ const HISTORY_SCAN_LIMIT = 60
 const FALLBACK_TEXT = '（走神了一下…你刚才说什么？）'
 
 /** 「怎么用」类提问：命中则把用户引导到说明助手，不消耗模型 */
-const HOWTO_INTENT = /怎么|怎样|如何|在哪|哪里|能不能|可不可以|支持|请问|求助/
-const PRODUCT_NOUN = /好友|群聊|建群|拉人|消息|未读|已读|朗读|语音|记忆|注册|登录|密码|头像|设置|离线|在线|说明|手册|历史记录/
 /** 陪伴型 AI 遇到产品问题时的固定引导语 */
 const HANDOFF_TEXT = '这个你可以问小知哦，它专门管说明书～'
 /** 自我介绍类提问：固定回答，避免检索不到就兜底 */
@@ -135,22 +134,29 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
     // 说明助手：命中知识库就注入；未命中直接兜底（不调模型，避免编造）
     // 陪伴型 AI：遇到「怎么用」类提问，固定引导去找小知
     let canned: string | null = null
+    // 陪伴型 AI 的意图：模型分类（失败自动回退规则，见 intent.ts）
+    let intentLabel: 'howto' | 'recall' | 'chat' = 'chat'
     if (isHelper) {
       if (SELF_INTRO.test(askText)) {
         canned = INTRO_TEXT
       } else {
-      try {
-        const hits = await retrieveKb(askText)
-        const kbBlock = formatKbBlock(hits)
-        if (kbBlock) parts.push(kbBlock)
-        else canned = KB_FALLBACK
-      } catch (e) {
-        console.error('[ai-agent] 知识库检索失败:', e)
-        canned = KB_FALLBACK
+        try {
+          const hits = await retrieveKb(askText)
+          const kbBlock = formatKbBlock(hits)
+          if (kbBlock) parts.push(kbBlock)
+          else canned = KB_FALLBACK
+        } catch (e) {
+          console.error('[ai-agent] 知识库检索失败:', e)
+          canned = KB_FALLBACK
+        }
       }
+    } else {
+      const intent = await classifyIntent(askText)
+      intentLabel = intent.label
+      if (process.env.MEMORY_DEBUG === '1') {
+        console.error('[ai-agent] intent=%s (%s) text=%s', intent.label, intent.source, askText.slice(0, 20))
       }
-    } else if (HOWTO_INTENT.test(askText) && PRODUCT_NOUN.test(askText)) {
-      canned = HANDOFF_TEXT
+      if (intent.label === 'howto') canned = HANDOFF_TEXT
     }
 
     if (lastHuman && !isHelper) {
@@ -162,8 +168,8 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
         console.error('[ai-agent] 记忆召回失败:', e)
       }
 
-      // 情景记忆：把被挤出上下文的历史原文捞回来（仅限显式回忆提问）
-      if (RECALL_INTENT.test(lastHuman.content)) {
+      // 情景记忆：把被挤出上下文的历史原文捞回来（回忆意图由分类器判定）
+      if (intentLabel === 'recall') {
         try {
           const recalled = await recallHistory(
             conversationId,
