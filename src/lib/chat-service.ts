@@ -14,6 +14,40 @@ const globalForChat = globalThis as unknown as {
   internalChatSocket: Socket | undefined
 }
 
+/**
+ * 熔断：chat-service 不可用时直接丢弃广播，不阻塞推理链路。
+ *
+ * 背景：实时推送是"锦上添花"，不能让它拖垮回复。
+ * 之前的实现每次广播最坏等 1.5s(连接) + 2s(ack) + 4s(重连) + 2s(ack) ≈ 9.5s，
+ * 而一条回复要广播几十次（逐 token），chat-service 一挂回复就从 6s 变成 60s。
+ */
+const BREAKER_BASE_MS = Number(process.env.CHAT_BRIDGE_BREAKER_MS ?? 5000)
+const CONNECT_WAIT_MS = Number(process.env.CHAT_BRIDGE_CONNECT_MS ?? 250)
+const ACK_TIMEOUT_MS = Number(process.env.CHAT_BRIDGE_ACK_MS ?? 500)
+
+let failures = 0
+let degradedUntil = 0
+
+function isDegraded(): boolean {
+  return Date.now() < degradedUntil
+}
+
+function markFailure(): void {
+  failures += 1
+  // 指数退避，最长 30s 后再试
+  const backoff = Math.min(30000, BREAKER_BASE_MS * Math.pow(2, Math.min(failures - 1, 3)))
+  degradedUntil = Date.now() + backoff
+  if (failures === 1) {
+    console.warn('[chat-service] bridge unavailable, pausing broadcasts for %dms', backoff)
+  }
+}
+
+function markSuccess(): void {
+  if (failures > 0) console.log('[chat-service] bridge recovered')
+  failures = 0
+  degradedUntil = 0
+}
+
 function getInternalSocket(): Socket {
   if (!globalForChat.internalChatSocket) {
     const sock = io(CHAT_SERVICE_URL, {
@@ -41,7 +75,7 @@ function destroyInternalSocket() {
   }
 }
 
-function waitForConnect(sock: Socket, timeoutMs = 3000): Promise<void> {
+function waitForConnect(sock: Socket, timeoutMs = CONNECT_WAIT_MS): Promise<void> {
   if (sock.connected) return Promise.resolve()
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -56,8 +90,8 @@ function waitForConnect(sock: Socket, timeoutMs = 3000): Promise<void> {
   })
 }
 
-/** 带 ack 的 emit；服务端 2 秒内未确认则返回 false */
-function emitWithAck(sock: Socket, event: string, payload: unknown, timeoutMs = 2000): Promise<boolean> {
+/** 带 ack 的 emit；超时即视为失败（不再无限等） */
+function emitWithAck(sock: Socket, event: string, payload: unknown, timeoutMs = ACK_TIMEOUT_MS): Promise<boolean> {
   return new Promise((resolve) => {
     try {
       sock.timeout(timeoutMs).emit(event, payload, (err: unknown) => {
@@ -70,22 +104,39 @@ function emitWithAck(sock: Socket, event: string, payload: unknown, timeoutMs = 
 }
 
 /**
- * 通过 chat-service 广播事件。
- * ack 未确认（僵尸连接/热重载竞态）时自动重建桥接并重试一次。
+ * 尝试一次广播：熔断中直接返回；未连接只等很短时间；失败后异步重建桥接。
+ * 返回是否成功（调用方一般不需要关心）。
  */
+async function tryBroadcast(event: string, payload: unknown): Promise<boolean> {
+  if (isDegraded()) return false
+
+  const sock = getInternalSocket()
+  if (!sock.connected) {
+    await waitForConnect(sock, CONNECT_WAIT_MS)
+  }
+  if (!sock.connected) {
+    markFailure()
+    // 异步重建，不阻塞调用方
+    void Promise.resolve().then(() => {
+      if (!sock.connected) destroyInternalSocket()
+    })
+    return false
+  }
+
+  if (await emitWithAck(sock, event, payload)) {
+    markSuccess()
+    return true
+  }
+
+  markFailure()
+  void Promise.resolve().then(() => destroyInternalSocket())
+  return false
+}
+
+/** 通过 chat-service 广播事件；失败静默丢弃（实时推送不阻塞业务） */
 export async function broadcastToChatService(payload: BroadcastPayload): Promise<void> {
   try {
-    let sock = getInternalSocket()
-    await waitForConnect(sock, 1500)
-    if (await emitWithAck(sock, 'internal:broadcast', payload)) return
-
-    console.warn('[chat-service] broadcast ack timeout, rebuilding bridge and retrying')
-    destroyInternalSocket()
-    sock = getInternalSocket()
-    await waitForConnect(sock, 4000)
-    if (!(await emitWithAck(sock, 'internal:broadcast', payload))) {
-      console.error('[chat-service] broadcast retry failed')
-    }
+    await tryBroadcast('internal:broadcast', payload)
   } catch (e) {
     console.error('[chat-service] broadcast failed:', e)
   }
@@ -95,17 +146,7 @@ export async function broadcastToChatService(payload: BroadcastPayload): Promise
 export async function refreshChatRooms(userIds: string[]): Promise<void> {
   if (userIds.length === 0) return
   try {
-    let sock = getInternalSocket()
-    await waitForConnect(sock, 1500)
-    if (await emitWithAck(sock, 'internal:refresh-rooms', { userIds })) return
-
-    console.warn('[chat-service] refresh-rooms ack timeout, rebuilding bridge and retrying')
-    destroyInternalSocket()
-    sock = getInternalSocket()
-    await waitForConnect(sock, 4000)
-    if (!(await emitWithAck(sock, 'internal:refresh-rooms', { userIds }))) {
-      console.error('[chat-service] refresh-rooms retry failed')
-    }
+    await tryBroadcast('internal:refresh-rooms', { userIds })
   } catch (e) {
     console.error('[chat-service] refresh-rooms failed:', e)
   }

@@ -240,6 +240,28 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buf = ''
+      // 增量合批：逐 token 广播太碎（一条回复几十次），每 80ms 合一次
+      const agentId = agent.id
+      const agentNickname = agent.nickname
+      const agentColor = agent.avatarColor
+      let pending = ''
+      let lastFlush = 0
+      const flush = async () => {
+        if (!pending) return
+        const piece = pending
+        pending = ''
+        await broadcastToChatService({
+          room,
+          event: 'message:delta',
+          payload: {
+            conversationId,
+            agentId,
+            nickname: agentNickname,
+            avatarColor: agentColor,
+            text: piece,
+          },
+        })
+      }
 
       while (true) {
         const { done, value } = await reader.read()
@@ -252,22 +274,17 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
           if (!evt) continue
           if (evt.type === 'delta' && typeof evt.text === 'string' && evt.text) {
             text += evt.text
-            await broadcastToChatService({
-              room,
-              event: 'message:delta',
-              payload: {
-                conversationId,
-                agentId: agent.id,
-                nickname: agent.nickname,
-                avatarColor: agent.avatarColor,
-                text: evt.text,
-              },
-            })
+            pending += evt.text
+            if (Date.now() - lastFlush >= 80) {
+              lastFlush = Date.now()
+              await flush()
+            }
           } else if (evt.type === 'error') {
             throw new Error(String(evt.message ?? 'ai-gateway error'))
           }
         }
       }
+      await flush()
     }
 
     const content = text.trim() || FALLBACK_TEXT
