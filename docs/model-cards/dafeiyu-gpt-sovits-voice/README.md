@@ -40,7 +40,25 @@ pretty_name: 大肥鱼 GPT-SoVITS v2 音色（自训练复现）
 | 底模 | `s2G2333k.pth` / `s2D2333k.pth` / `s1bert25hz-5kh-...ckpt`（官方 v2final） |
 | 环境 | Python 3.10，torch 2.4.0+cu121，transformers 4.52.4，单卡 A10 |
 
-训练耗时：SoVITS 约 2 分钟（10 epoch × 39 step），GPT 约 2 分钟，GPT top_3_acc 0.646。
+训练耗时：SoVITS 约 2 分钟（10 epoch × 39 step），GPT 约 2 分钟。
+
+## 训练结果（以及为什么不报"最终 loss"）
+
+TTS 的 loss 和 LLM 不能类比，直接报一个数会误导：
+
+| 阶段 | 指标 | 值 | 说明 |
+| --- | --- | --- | --- |
+| GPT (s1) | **top_3_acc（末轮）** | **0.646** | 语义 token 预测命中率，最有参考价值 |
+| GPT (s1) | top_3_acc（末 step） | 0.585 | 末轮内波动 |
+| GPT (s1) | total_loss_epoch | 1730.4 | **token 累加值**，不是均值，不可跨模型比较 |
+| SoVITS (s2) | 多路 loss | 见 `s2_train.log` | 对抗训练：生成器 / 判别器 / 特征匹配 / 梅尔 / KL 同时博弈，**不存在单一收敛值** |
+
+两个注意点：
+
+1. **s2 是对抗训练**，判别器和生成器的 loss 此消彼长，数值不单调下降；只盯某个数会得出错误结论。
+2. **s1 日志只有末轮汇总**（`log_every_n_steps=50` 大于每轮 36 步），因此没有逐 epoch 曲线；完整逐步日志见仓库里的 `s1_train.log` / `s2_train.log`。
+
+判断音色质量的实际标准是**试听**：仓库内附 `sample_tts.wav`（32 kHz），以及接入 IM 后的朗读效果。
 
 ## 文件
 
