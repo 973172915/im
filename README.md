@@ -75,7 +75,7 @@
 
 | 模型 | 用途 | 数据 | 下载 |
 | --- | --- | --- | --- |
-| **沐雪 Qwen3-4B LoRA** | AI 好友对话 | 3020 条对话（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/muixue-qwen3-4b-lora) · [Release（v4 旧版）](https://github.com/973172915/im/releases/download/v1/lora_v4_slim.tar.gz) |
+| **沐雪 Qwen3-4B LoRA** | AI 好友对话 | 3020 条对话（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/muixue-qwen3-4b-lora) · [Release](https://github.com/973172915/im/releases/download/v1/lora_v5_e1.tar.gz) |
 | **大肥鱼 GPT-SoVITS v2** | 语音合成音色 | 145 条语音 / 18.5 分钟（CC-BY-NC） | [ModelScope](https://modelscope.cn/models/q973172915/dafeiyu-gpt-sovits-voice) · [Release](https://github.com/973172915/im/releases/download/v1/voice_model_dafeiyu.tar.gz) |
 | **沐雪 Qwen3-4B MNN int4** | 端侧离线推理 | 同上 | [ModelScope](https://modelscope.cn/models/q973172915/qwen3-4b-roleplay-mnn) |
 
@@ -86,6 +86,7 @@
 | **沐雪对话数据集 v5** | 按对话切分、零泄漏的 3020/381 条 | [ModelScope Dataset](https://modelscope.cn/datasets/q973172915/muixue-dataset-v5) |
 | **mnn_stream.exe** | 端侧推理子进程（Windows x64 预编译） | [Release](https://github.com/973172915/im/releases/download/v1/mnn_stream.exe) |
 
+> Release 里的 `lora_v4_slim.tar.gz` 是早期版本（r=8、2 epoch、2474 条数据），仅留档；当前请用上面的 v5。
 > 模型与数据均为非商业用途（CC-BY-NC-4.0），需署名数据原作者。
 > 权重大文件放在 ModelScope（MNN 权重 2.04GB，超过 Release 单文件 2GB 上限，故分 3 片，合并方式见模型卡）。
 
