@@ -42,6 +42,19 @@ $env:MNN_STREAM_EXE = "$PWD\mnn_stream.exe"
 python -m uvicorn server:app --host 127.0.0.1 --port 9000
 ```
 
+### 保活（keep-warm）
+
+长时间空闲后，首个请求可能因为模型页被换出 / 线程池睡眠而慢到 7–9 秒。
+服务默认每 30 秒发一个 1-token 请求焐热（有真实请求时自动跳过）：
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `KEEP_WARM_SEC` | `30` | 心跳间隔，`0` 关闭 |
+| `KEEP_WARM_TEXT` | `在吗` | 心跳提示词 |
+| `KEEP_WARM_TOKENS` | `1` | 心跳生成 token 数 |
+
+实测：空闲 70 秒后首个请求 **212 ms**（未开启时曾观测到 7–9 秒，但只在长时间空闲/内存压力下复现）。
+
 ## 模型
 
 MNN int4 模型目录应包含：

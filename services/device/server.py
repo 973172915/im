@@ -36,6 +36,36 @@ _m = None
 _stream_client: MnnStreamClient | None = None
 _lock = threading.Lock()
 
+# 保活：空闲后第一个请求常要 7-9 秒（模型页被换出 / 线程池睡眠），
+# 每隔一段时间发一个 1-token 请求，把模型页和线程池焐热。0 = 关闭。
+KEEP_WARM_SEC = float(os.environ.get("KEEP_WARM_SEC", "30"))
+KEEP_WARM_TEXT = os.environ.get("KEEP_WARM_TEXT", "在吗")
+KEEP_WARM_TOKENS = int(os.environ.get("KEEP_WARM_TOKENS", "1"))
+_inflight = 0
+_keep_warm_task: asyncio.Task | None = None
+
+
+async def _keep_warm_loop() -> None:
+    await asyncio.sleep(KEEP_WARM_SEC)
+    while True:
+        try:
+            if _inflight == 0 and _stream_client is not None:
+                async for _ in _stream_tokens([{"role": "user", "content": KEEP_WARM_TEXT}],
+                                              KEEP_WARM_TOKENS):
+                    pass
+        except Exception as e:  # noqa: BLE001
+            print("[device] keep-warm failed: %s" % e, flush=True)
+        await asyncio.sleep(KEEP_WARM_SEC)
+
+
+@app.on_event("startup")
+async def start_keep_warm() -> None:
+    global _keep_warm_task
+    if KEEP_WARM_SEC > 0:
+        _keep_warm_task = asyncio.create_task(_keep_warm_loop())
+        print("[device] keep-warm every %.0fs (tokens=%d)" % (KEEP_WARM_SEC, KEEP_WARM_TOKENS),
+              flush=True)
+
 
 @app.on_event("startup")
 def load_model() -> None:
@@ -103,6 +133,17 @@ async def _stream_tokens(messages: list[dict[str, Any]], max_tokens: int):
         yield piece
 
 
+async def _guarded_stream(messages, max_tokens):
+    """统计在途请求数，保活心跳据此避让（流式响应在 endpoint 返回后才生成）。"""
+    global _inflight
+    _inflight += 1
+    try:
+        async for piece in _stream_tokens(messages, max_tokens):
+            yield piece
+    finally:
+        _inflight -= 1
+
+
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
     body = await request.json()
@@ -115,7 +156,7 @@ async def chat(request: Request):
     created = int(time.time())
 
     if not stream:
-        text = "".join([chunk async for chunk in _stream_tokens(messages, max_tokens)])
+        text = "".join([chunk async for chunk in _guarded_stream(messages, max_tokens)])
         return JSONResponse({
             "id": cid, "object": "chat.completion", "created": created, "model": MODEL_ID,
             "choices": [{"index": 0, "message": {"role": "assistant", "content": text},
@@ -125,7 +166,7 @@ async def chat(request: Request):
 
     async def sse():
         try:
-            async for delta in _stream_tokens(messages, max_tokens):
+            async for delta in _guarded_stream(messages, max_tokens):
                 payload = {"id": cid, "object": "chat.completion.chunk", "created": created,
                            "model": MODEL_ID,
                            "choices": [{"index": 0, "delta": {"content": delta}, "finish_reason": None}]}
