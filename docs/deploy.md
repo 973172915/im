@@ -66,7 +66,7 @@ python merge_lora.py --base <基座> --lora <adapter> --out <merged>
 vllm serve <merged> --served-model-name qwen3-4b-roleplay --port 8000
 ```
 
-预期速度：A10 上约 30–50 tok/s。
+速度：**待测**（本机无 GPU，尚未实测）。
 
 ## 三、网关对接
 
