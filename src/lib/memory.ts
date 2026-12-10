@@ -9,6 +9,7 @@
  */
 import { db } from '@/lib/db'
 import { embedOne, cosine, vecToBytes, bytesToVec } from '@/lib/embed'
+import { EXTRACT_MODE, FACT_TYPES, extractFactsWithModel } from '@/lib/extract-model'
 
 /** 一条可抽取的事实模板 */
 interface Rule {
@@ -134,6 +135,8 @@ const RULES: Rule[] = [
 
 export interface ExtractedFact {
   ruleId: string
+  /** 事实类型：规则版的 ruleId 或模型给的 type，用于同类型语义去重 */
+  type: string
   content: string
   keywords: string[]
   confidence: number
@@ -156,6 +159,7 @@ export function extractFacts(text: string): ExtractedFact[] {
     seen.add(content)
     out.push({
       ruleId: rule.id,
+      type: rule.id,
       content,
       keywords: rule.keywords,
       confidence: rule.confidence,
@@ -165,13 +169,30 @@ export function extractFacts(text: string): ExtractedFact[] {
   return out
 }
 
-/** 写入记忆（同内容去重：更新置信度与时间，不新增行） */
+/** 语义相近的类型归组：模型对同一件事可能给 company 或 job，需要放在一组里比 */
+const TYPE_GROUP: Record<string, string> = {
+  company: 'employment',
+  job: 'employment',
+  pet: 'pet',
+  petname: 'pet',
+}
+
+function sameGroupTypes(type: string): string[] {
+  const g = TYPE_GROUP[type] ?? type
+  const all = Array.from(new Set([type, ...FACT_TYPES]))
+  return all.filter((t) => (TYPE_GROUP[t] ?? t) === g)
+}
+
+/** 同内容去重：更新置信度与时间，不新增行 */
 export async function saveFacts(
   userId: string,
   facts: ExtractedFact[],
   sourceMsgId?: number
 ): Promise<number> {
   if (!facts.length) return 0
+
+  /** 语义去重阈值：模型抽取的措辞会飘（"在字节上班"/"在字节工作"），靠余弦合并 */
+  const dedupCos = Number(process.env.FACT_DEDUP_COS ?? 0.82)
 
   let saved = 0
   for (const f of facts) {
@@ -181,33 +202,73 @@ export async function saveFacts(
     })
 
     const expiresAt = f.ttlDays ? new Date(Date.now() + f.ttlDays * 86400_000) : null
+    const vec = await embedOne(f.content)
 
     if (existing) {
       await db.memoryItem.update({
         where: { id: existing.id },
         data: {
+          type: f.type,
           confidence: f.confidence,
           expiresAt,
           keywords: f.keywords.join(' '),
-        },
-      })
-    } else {
-      const vec = await embedOne(f.content)
-      await db.memoryItem.create({
-        data: {
-          scope: 'user',
-          userId,
-          kind: 'fact',
-          content: f.content,
-          keywords: f.keywords.join(' '),
-          confidence: f.confidence,
-          sourceMsgId,
-          expiresAt,
           ...(vec ? { embedding: vecToBytes(vec) } : {}),
         },
       })
-      saved++
+      continue
     }
+
+    // 语义去重：和已有事实太像就合并，避免模型换个说法就存一条新的
+    let dupId: string | null = null
+    if (vec && dedupCos > 0 && dedupCos <= 1) {
+      const cands = await db.memoryItem.findMany({
+        where: { userId, kind: 'fact', type: { in: sameGroupTypes(f.type) }, embedding: { not: null } },
+        select: { id: true, embedding: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      })
+      let best = 0
+      for (const c of cands) {
+        if (!c.embedding) continue
+        const cos = cosine(vec, bytesToVec(c.embedding as Uint8Array))
+        if (cos > best) {
+          best = cos
+          dupId = c.id
+        }
+      }
+      if (best < dedupCos) dupId = null
+    }
+
+    if (dupId) {
+      await db.memoryItem
+        .update({
+          where: { id: dupId },
+          data: {
+            confidence: f.confidence,
+            expiresAt,
+            keywords: f.keywords.join(' '),
+            ...(vec ? { embedding: vecToBytes(vec) } : {}),
+          },
+        })
+        .catch(() => {})
+      continue
+    }
+
+    await db.memoryItem.create({
+      data: {
+        scope: 'user',
+        userId,
+        kind: 'fact',
+        type: f.type,
+        content: f.content,
+        keywords: f.keywords.join(' '),
+        confidence: f.confidence,
+        sourceMsgId,
+        expiresAt,
+        ...(vec ? { embedding: vecToBytes(vec) } : {}),
+      },
+    })
+    saved++
   }
   return saved
 }
@@ -218,7 +279,28 @@ export async function rememberFromMessage(
   text: string,
   sourceMsgId?: number
 ): Promise<number> {
-  const facts = extractFacts(text)
+  let facts: ExtractedFact[]
+
+  if (EXTRACT_MODE === 'model') {
+    const drafts = await extractFactsWithModel(text)
+    if (drafts) {
+      // 模型输出合法（含空数组）→ 用模型结果
+      facts = drafts.map((d) => ({
+        ruleId: 'model',
+        type: d.type,
+        content: d.content,
+        keywords: d.keywords,
+        confidence: d.confidence,
+        ttlDays: d.ttlDays,
+      }))
+    } else {
+      // 解析失败/超时 → 回退规则，保证不丢
+      facts = extractFacts(text)
+    }
+  } else {
+    facts = extractFacts(text)
+  }
+
   return saveFacts(userId, facts, sourceMsgId)
 }
 
