@@ -86,6 +86,19 @@ def test_intent_prompt_contains_examples():
     assert "怎么加好友" in prompt
 
 
+def test_fallback_only_before_first_token():
+    # 云端失败且还没输出 → 回退
+    assert gw.should_fallback("cloud", 0, False, "http://device/v1") is True
+    # 已经输出过 token → 不能重试（会重复半句话）
+    assert gw.should_fallback("cloud", 3, False, "http://device/v1") is False
+    # 已经回退过一次 → 不再回退
+    assert gw.should_fallback("cloud", 0, True, "http://device/v1") is False
+    # 本来就走端侧 → 没有回退目标
+    assert gw.should_fallback("device", 0, False, "http://device/v1") is False
+    # 端侧地址为空 → 无从回退
+    assert gw.should_fallback("cloud", 0, False, "") is False
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0

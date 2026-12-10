@@ -256,6 +256,14 @@ async def intent(body: IntentBody):
             "source": "model" if label else "unparsed", "raw": buf.strip()[:20]}
 
 
+def should_fallback(decision: str, tokens: int, already: bool, device_url: str) -> bool:
+    """只有在云端失败、且还没吐出任何 token 时，才允许回退端侧。
+
+    已经输出过内容的失败不能重试，否则用户会看到重复的半句话。
+    """
+    return decision == "cloud" and tokens == 0 and not already and bool(device_url)
+
+
 @app.post("/v1/reply")
 async def reply(body: ReplyBody, request: Request):
     messages = build_messages(body)
@@ -272,6 +280,8 @@ async def reply(body: ReplyBody, request: Request):
         t0 = time.time()
         yield sse({"type": "route", "decision": decision, "reasons": reasons})
         tokens = 0
+        cur_url, cur_model, used = base_url, model, decision
+        fell_back = False
 
         # ---- 演示模式：不连模型，逐字吐一段预置回复 ----
         if MOCK_AI:
@@ -289,19 +299,28 @@ async def reply(body: ReplyBody, request: Request):
                        "decision": "mock"})
             return
 
-        try:
-            async for piece in stream_chat(base_url, model, messages,
-                                           body.max_tokens, body.temperature):
-                if await request.is_disconnected():
-                    return
-                tokens += 1
-                yield sse({"type": "delta", "text": piece})
-        except Exception as e:  # noqa: BLE001
-            yield sse({"type": "error", "message": "%s: %s" % (type(e).__name__, e)})
-            return
+        while True:
+            try:
+                async for piece in stream_chat(cur_url, cur_model, messages,
+                                               body.max_tokens, body.temperature):
+                    if await request.is_disconnected():
+                        return
+                    tokens += 1
+                    yield sse({"type": "delta", "text": piece})
+                break
+            except Exception as e:  # noqa: BLE001
+                if should_fallback(decision, tokens, fell_back, DEVICE_BASE_URL):
+                    fell_back = True
+                    used = "device"
+                    cur_url, cur_model = DEVICE_BASE_URL, DEVICE_MODEL
+                    yield sse({"type": "route", "decision": "device",
+                               "reasons": reasons + ["云端失败回退端侧（%s）" % type(e).__name__]})
+                    continue
+                yield sse({"type": "error", "message": "%s: %s" % (type(e).__name__, e)})
+                return
         yield sse({"type": "done",
                    "usage": {"tokens": tokens, "ms": round((time.time() - t0) * 1000, 1)},
-                   "decision": decision})
+                   "decision": used})
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
