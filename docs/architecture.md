@@ -79,7 +79,7 @@ gateway 的 `decide()` 按模式决定后端：
 | 模式 | 行为 |
 | --- | --- |
 | `device` | 全部走本地 MNN，离线可用，实测约 17 tok/s |
-| `cloud` | 全部走 vLLM（**待测**，本机无 GPU 未验证） |
+| `cloud` | 全部走 vLLM（A10 实测：TTFT 41 ms、66 tok/s、4 并发 9 req/s） |
 | `auto` | 隐私标记 → device；上下文超过 `CONTEXT_TOKEN_LIMIT` 且配置了云端 → cloud；其余 device |
 
 当前路由只解决"上下文放不下"和"隐私不出本机"两件事。

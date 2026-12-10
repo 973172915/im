@@ -62,11 +62,34 @@ python -m uvicorn server:app --host 127.0.0.1 --port 9000
 # 合并 LoRA 后得到完整模型目录
 python merge_lora.py --base <基座> --lora <adapter> --out <merged>
 
-# 起 vLLM
-vllm serve <merged> --served-model-name qwen3-4b-roleplay --port 8000
+# 起 vLLM（0.27 实测命令）
+vllm serve <merged> --served-model-name muixue-4b \
+  --max-model-len 4096 --gpu-memory-utilization 0.85 \
+  --host 127.0.0.1 --port 8000
 ```
 
-速度：**待测**（本机无 GPU，尚未实测）。
+实测（**A10 24GB · vLLM 0.27.1 · bf16 · max-model-len 4096**，`scripts/vllm_bench.py` 同款 12 条 prompt）：
+
+| 指标 | 并发 1 | 并发 4 |
+| --- | --- | --- |
+| TTFT（中位 / p90） | **41 ms / 42 ms** | 60 ms / 61 ms |
+| 单请求吞吐 | **66.4 tok/s** | 64.0 tok/s |
+| 等效吞吐 | 2.91 req/s | **9.05 req/s** |
+
+对比端侧（Ryzen 5 5600 纯 CPU，MNN int4）：
+
+| 部署 | TTFT | 吞吐 | 备注 |
+| --- | --- | --- | --- |
+| 端侧 MNN int4 | 575 ms | 17 tok/s | 离线可用、零成本 |
+| 云端 vLLM A10 | **41 ms** | **66 tok/s** | 需 GPU，约 2–4 元/小时 |
+
+结论：**云端首字快 14 倍、吞吐快 3.9 倍**，4 并发下等效 9 req/s；端侧胜在离线与零成本。
+显存占用 8.6 GB（权重）+ 0.56 GB（CUDAGraph）+ 9.6 GB（KV cache）。
+
+行为一致性（12 条固定 prompt，temperature 0.7，max_tokens 64）：云端平均 **19.2 字**、>80 字 **0%**，
+与端侧 18.2 字 / 0% 基本一致 —— 说明云端加载的是微调模型而不是基座（基座在同一组 prompt 上平均 98 字）。
+
+
 
 ## 三、网关对接
 
