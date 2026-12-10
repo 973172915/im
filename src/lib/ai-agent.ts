@@ -248,6 +248,9 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
     if (lastHuman && !isHelper) {
       try {
         const facts = await recallFacts(lastHuman.senderId, lastHuman.content, 3)
+        if (process.env.MEMORY_DEBUG === '1') {
+          console.error('[ai-agent] memory=%d %s', facts.length, facts.map((f) => f.content).join(' | '))
+        }
         const block = formatMemoryBlock(facts)
         if (block) parts.push(block)
       } catch (e) {
