@@ -12,6 +12,7 @@ import { recallFacts, formatMemoryBlock, rememberFromMessage } from '@/lib/memor
 import { splitByBudget, mergeSummary, formatSummary } from '@/lib/context'
 import { recallHistory, formatRecallBlock } from '@/lib/recall'
 import { classifyIntent } from '@/lib/intent'
+import { SUMMARY_MODE, summarizeWithModel } from '@/lib/summary'
 import { formatKbBlock, KB_FALLBACK, retrieveKb } from '@/lib/kb'
 import { HELP_AGENT_USERNAME } from '@/lib/ai-agents'
 
@@ -40,6 +41,77 @@ export function cancelAgentReply(conversationId: string): void {
   running.delete(conversationId)
 }
 
+/** conversationId -> 正在后台生成摘要 */
+const summaryInflight = new Set<string>()
+/** 防抖：溢出消息攒够几条再让模型压缩 */
+const SUMMARY_MIN_PENDING = Number(process.env.SUMMARY_MIN_PENDING ?? 3)
+/** 回复结束后再等一会儿，确认用户没继续说话 */
+const SUMMARY_IDLE_WAIT_MS = Number(process.env.SUMMARY_IDLE_WAIT_MS ?? 3000)
+
+interface ModelSummaryInput {
+  conversationId: string
+  agentId: string
+  oldSummary: string
+  coveredUpTo: number
+  lastMsgId: number
+  /** 触发本轮的用户消息 id：之后若又来了用户消息就放弃本次摘要 */
+  lastHumanId: number
+  lines: { role?: 'user' | 'assistant'; content: string }[]
+}
+
+/** CAS 写回：只有 summaryMsgId 还是我们看到的值时才更新，避免并发覆盖 */
+async function writeSummary(input: ModelSummaryInput, text: string): Promise<number> {
+  const res = await db.conversation.updateMany({
+    where: {
+      id: input.conversationId,
+      summaryMsgId: input.coveredUpTo > 0 ? input.coveredUpTo : null,
+    },
+    data: { summary: text, summaryMsgId: input.lastMsgId },
+  })
+  return res.count
+}
+
+/**
+ * 后台用模型压缩摘要：
+ *  - 不阻塞本轮回复（本轮仍用旧摘要）
+ *  - 等回复结束 + 用户安静后才跑，避免和推理抢端侧实例
+ *  - 期间用户又说话则放弃，下次再攒
+ *  - 模型失败/超时回退规则合并
+ */
+function scheduleModelSummary(input: ModelSummaryInput): void {
+  if (input.lines.length < SUMMARY_MIN_PENDING) return
+  if (summaryInflight.has(input.conversationId)) return
+  summaryInflight.add(input.conversationId)
+
+  void (async () => {
+    try {
+      for (let i = 0; i < 40 && isAgentReplying(input.conversationId); i++) {
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      await new Promise((r) => setTimeout(r, SUMMARY_IDLE_WAIT_MS))
+      const newer = await db.message.count({
+        where: {
+          conversationId: input.conversationId,
+          senderId: { not: input.agentId },
+          id: { gt: input.lastHumanId },
+        },
+      })
+      if (newer > 0) return
+
+      const modelText = await summarizeWithModel(input.oldSummary, input.lines)
+      const text = modelText ?? mergeSummary(input.oldSummary, input.lines)
+      const saved = await writeSummary(input, text)
+      if (process.env.MEMORY_DEBUG === '1') {
+        console.error('[summary] %s len=%d saved=%d',
+          modelText ? 'model' : 'fallback-rules', text.length, saved)
+      }
+    } catch (e) {
+      console.error('[summary] failed:', e)
+    } finally {
+      summaryInflight.delete(input.conversationId)
+    }
+  })()
+}
 function sseEvents(buffer: string): { events: string[]; rest: string } {
   const events: string[] = []
   let rest = buffer
@@ -95,6 +167,9 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
     // 按 token 预算切分：recent 进 prompt，overflow 进摘要
     const { recent, overflow } = splitByBudget(withRole)
 
+    // 最近一条「人类」消息：记忆按人隔离，只取这个人说过的话
+    const lastHuman = [...ordered].reverse().find((m) => m.senderId !== agentId)
+
     // 滚动摘要：只处理上次摘要之后的新溢出消息，避免重复压缩
     const conv = await db.conversation.findUnique({
       where: { id: conversationId },
@@ -104,11 +179,24 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
     const coveredUpTo = conv?.summaryMsgId ?? 0
     const toSummarize = overflow.filter((m) => m.id > coveredUpTo)
     if (toSummarize.length) {
-      summary = mergeSummary(summary, toSummarize)
-      await db.conversation.update({
-        where: { id: conversationId },
-        data: { summary, summaryMsgId: toSummarize[toSummarize.length - 1].id },
-      })
+      if (SUMMARY_MODE === 'model') {
+        // 异步：本轮先用旧摘要，后台压缩完成后再生效（CAS 写回，失败回退规则）
+        scheduleModelSummary({
+          conversationId,
+          agentId,
+          oldSummary: summary,
+          coveredUpTo,
+          lastMsgId: toSummarize[toSummarize.length - 1].id,
+          lastHumanId: lastHuman?.id ?? 0,
+          lines: toSummarize.map((m) => ({ role: m.role, content: m.content })),
+        })
+      } else {
+        summary = mergeSummary(summary, toSummarize)
+        await db.conversation.update({
+          where: { id: conversationId },
+          data: { summary, summaryMsgId: toSummarize[toSummarize.length - 1].id },
+        })
+      }
     }
 
     const messages = recent.map((m) => ({ role: m.role, content: m.content }))
@@ -123,8 +211,6 @@ export async function respondAsAgent(conversationId: string, agentId: string): P
       )
     }
 
-    // 最近一条「人类」消息：记忆按人隔离，只取这个人说过的话
-    const lastHuman = [...ordered].reverse().find((m) => m.senderId !== agentId)
     const isHelper = agent.username === HELP_AGENT_USERNAME
     const askText = lastHuman?.content ?? ''
     const parts: string[] = [agent.persona]
