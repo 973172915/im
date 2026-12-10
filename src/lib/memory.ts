@@ -8,6 +8,7 @@
  *  4. 注入有字数上限，避免破坏微调后的短句人设
  */
 import { db } from '@/lib/db'
+import { embedOne, cosine, vecToBytes, bytesToVec } from '@/lib/embed'
 
 /** 一条可抽取的事实模板 */
 interface Rule {
@@ -53,7 +54,7 @@ const RULES: Rule[] = [
     id: 'job',
     re: /我是(?:一?名?)?(程序员|工程师|设计师|产品经理|运营|老师|学生|医生|护士|销售|律师)/,
     fact: (m) => `职业是${m[1]}`,
-    keywords: ['工作', '职业', '上班', '公司'],
+    keywords: ['工作', '职业', '上班', '公司', '行业', '哪行', '干什么'],
     ttlDays: null,
     confidence: 0.9,
   },
@@ -95,6 +96,38 @@ const RULES: Rule[] = [
     fact: (m) => `养了${m[1]}${m[2]}`,
     keywords: ['猫', '狗', '宠物', '养'],
     ttlDays: null,
+    confidence: 0.85,
+  },
+  {
+    id: 'petname',
+    re: /我(?:的|家)?(猫|狗|仓鼠|兔子|鸟)(?:的名字)?(?:叫|名叫)([\u4e00-\u9fa5]{1,4})/,
+    fact: (m) => `${m[1]}的名字叫${m[2]}`,
+    keywords: ['猫', '狗', '宠物', '名字', '叫'],
+    ttlDays: null,
+    confidence: 0.85,
+  },
+  {
+    id: 'address',
+    re: /我(?:现在)?住在([\u4e00-\u9fa5]{2,6})/,
+    fact: (m) => `住在${m[1]}`,
+    keywords: ['住', '城市', '哪里', '地方', '家'],
+    ttlDays: null,
+    confidence: 0.85,
+  },
+  {
+    id: 'appointment',
+    re: /(?:约了?|约好|约定)([^，。！？,.!?\s]{2,12})/,
+    fact: (m) => `约了${m[1]}`,
+    keywords: ['约', '安排', '见面', '吃饭', '计划'],
+    ttlDays: 30,
+    confidence: 0.8,
+  },
+  {
+    id: 'interview',
+    re: /((?:下|这)?(?:周|星期)[一二三四五六日天]|明天|后天)(?:要|去)?(?:有|有个)?面试/,
+    fact: (m) => `${m[1]}有面试`,
+    keywords: ['面试', '工作', '求职', '下周'],
+    ttlDays: 30,
     confidence: 0.85,
   },
 ]
@@ -159,6 +192,7 @@ export async function saveFacts(
         },
       })
     } else {
+      const vec = await embedOne(f.content)
       await db.memoryItem.create({
         data: {
           scope: 'user',
@@ -169,6 +203,7 @@ export async function saveFacts(
           confidence: f.confidence,
           sourceMsgId,
           expiresAt,
+          ...(vec ? { embedding: vecToBytes(vec) } : {}),
         },
       })
       saved++
@@ -196,10 +231,19 @@ export interface RecalledFact {
 /** 显式回忆意图：「你还记得吗」「上次」「之前」——此时按时间取最近的记忆，不依赖关键词 */
 const RECALL_INTENT = /(还记得|记得|记不记得|上次|之前|我说过|忘了吗|我说的话)/
 
+/** 像在问自己的事：触发向量兜底，避免每句话都算 embedding */
+const SELF_REFERENCE = /(我|咱|本人|最近)/
+
+/** 向量兜底的余弦阈值（可用 MEMORY_VEC_THRESHOLD 调） */
+const VEC_THRESHOLD = Number(process.env.MEMORY_VEC_THRESHOLD ?? 0.6)
+
 /**
- * 召回：关键词命中为主，时间新鲜度做加权。
- * 若用户明确在问"记不记得"，则退化为按时间取最近的几条（纯关键词会漏，比如"忙"不在关键词里）。
- * 注意：必须带 userId 过滤，防跨用户串记忆。
+ * 召回：关键词优先，不足时用向量兜底，再不足才按时间取最近。
+ *
+ * 为什么这样分层：
+ *  - 关键词命中精确、零延迟，是主路径
+ *  - 向量能救「我最近忙吗」这类不含关键词的改写，但噪音更大，只在不够用时补
+ *  - 「还记得吗」这类提问关键词经常全不命中，最后用时间近的兜底
  */
 export async function recallFacts(
   userId: string,
@@ -217,34 +261,67 @@ export async function recallFacts(
         { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       ],
     },
-    select: { id: true, content: true, keywords: true, createdAt: true, confidence: true, scope: true },
+    select: {
+      id: true,
+      content: true,
+      keywords: true,
+      embedding: true,
+      createdAt: true,
+      confidence: true,
+      scope: true,
+    },
     orderBy: { createdAt: 'desc' },
     take: 200,
   })
 
   const now = Date.now()
-  const scored: RecalledFact[] = []
   const wantsRecall = RECALL_INTENT.test(text)
+  const picked: RecalledFact[] = []
+  const usedIds = new Set<string>()
 
+  // 1) 关键词命中
   for (const it of items) {
     const kws = it.keywords.split(' ').filter(Boolean)
     let hits = 0
     for (const kw of kws) {
       if (kw && text.includes(kw)) hits++
     }
-    // 没有关键词命中且不是显式回忆意图 → 不召回，避免噪音
-    if (hits === 0 && !wantsRecall) continue
+    if (hits === 0) continue
 
     const ageDays = (now - it.createdAt.getTime()) / 86400_000
     const fresh = ageDays <= 7 ? 0.3 : ageDays <= 30 ? 0.1 : 0
-    // 显式回忆意图时，越新越靠前
-    const score = (wantsRecall ? 1 : 0) + hits + fresh + it.confidence * 0.2
-
-    scored.push({ id: it.id, content: it.content, score })
+    picked.push({ id: it.id, content: it.content, score: hits + fresh + it.confidence * 0.2 })
+    usedIds.add(it.id)
   }
 
-  scored.sort((a, b) => b.score - a.score)
-  const top = scored.slice(0, limit)
+  // 2) 向量兜底：命中的不够，且像是在问自己的事
+  if (picked.length < limit && (wantsRecall || SELF_REFERENCE.test(text))) {
+    const qv = await embedOne(text)
+    if (qv) {
+      for (const it of items) {
+        if (usedIds.has(it.id) || !it.embedding) continue
+        const cos = cosine(qv, bytesToVec(it.embedding as Uint8Array))
+        if (cos >= VEC_THRESHOLD) {
+          picked.push({ id: it.id, content: it.content, score: cos * 2 })
+          usedIds.add(it.id)
+        }
+      }
+    }
+  }
+
+  // 3) 仍不够且是显式回忆 → 按时间取最近的（不依赖关键词）
+  if (picked.length < limit && wantsRecall) {
+    for (const it of items) {
+      if (usedIds.has(it.id)) continue
+      const ageDays = (now - it.createdAt.getTime()) / 86400_000
+      const fresh = ageDays <= 7 ? 0.6 : ageDays <= 30 ? 0.4 : 0.2
+      picked.push({ id: it.id, content: it.content, score: fresh + it.confidence * 0.2 })
+      usedIds.add(it.id)
+    }
+  }
+
+  picked.sort((a, b) => b.score - a.score)
+  const top = picked.slice(0, limit)
 
   // 记录被召回（用于后续统计与"最近提到过"）
   if (top.length) {
